@@ -1,0 +1,224 @@
+name: Build Needle 3 Offline Android ARM64 APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "needle3-android-apk-project.zip"
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+    inputs:
+      build_qwen_bridge_flavor:
+        description: "Also build optional localBridge APK (this flavor has broad INTERNET permission)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate and safely unpack source project
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/needle3-project"
+          mkdir -p "$SRC"
+          if [[ -f "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" ]]; then
+            python3 - "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" "$SRC" <<'PY'
+          import sys, zipfile
+          archive = zipfile.ZipFile(sys.argv[1])
+          for name in archive.namelist():
+              if name.startswith('/') or '..' in name.replace('\\', '/').split('/'):
+                  raise SystemExit(f"Unsafe ZIP path: {name}")
+          archive.extractall(sys.argv[2])
+          PY
+          elif [[ -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
+            cp -a "$GITHUB_WORKSPACE/." "$SRC/"
+          else
+            echo "Upload needle3-android-apk-project.zip to the repository root or commit extracted project files." >&2
+            exit 1
+          fi
+          if [[ ! -f "$SRC/app/build.gradle.kts" ]]; then
+            # Handle archives which contain one enclosing project directory.
+            candidate="$(find "$SRC" -mindepth 2 -maxdepth 4 -path '*/app/build.gradle.kts' -print -quit)"
+            [[ -n "$candidate" ]] || { echo "app/build.gradle.kts not found in uploaded project" >&2; exit 1; }
+            project_root="${candidate%/app/build.gradle.kts}"
+            temp="$RUNNER_TEMP/needle3-project-root"
+            mv "$project_root" "$temp"
+            rm -rf "$SRC"
+            mv "$temp" "$SRC"
+          fi
+          echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1"
+
+      - name: Fetch pinned official Needle 3 ARM64 runtime and weights; verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          MODEL_REV="c95d25b4efa1e9601e785d92438e4ade0dbddbf8"
+          NATIVE_REV="22e029621789baf2a4b6047582d2da729c81fcf6"
+          MODEL_BASE="https://huggingface.co/Cactus-Compute/needle3/resolve/${MODEL_REV}"
+          NATIVE_BASE="https://huggingface.co/Cactus-Compute/needle3/resolve/${NATIVE_REV}"
+          mkdir -p app/src/main/cpp/prebuilt/arm64-v8a app/src/main/assets
+          curl --fail --location --retry 3 --retry-all-errors "$NATIVE_BASE/android-arm64/libneedle.a" -o app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a
+          curl --fail --location --retry 3 --retry-all-errors "$NATIVE_BASE/android-arm64/needle.h" -o app/src/main/cpp/prebuilt/arm64-v8a/needle.h
+          curl --fail --location --retry 3 --retry-all-errors "$MODEL_BASE/needle3.cact" -o app/src/main/assets/needle3.cact
+          echo "c810be19d886e7fa8cc774e88b2d4106f93eddfc33e1b96c7afc8f902042858f  app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a" | sha256sum --check --status
+          echo "c9d915eca282ed42d1a09b143b592adb4cc6744ffe2d294adf5cfc5548170c38  app/src/main/assets/needle3.cact" | sha256sum --check --status
+          HEADER="app/src/main/cpp/prebuilt/arm64-v8a/needle.h"
+          test "$(wc -c < "$HEADER" | tr -d ' ')" = "818"
+          python3 - "$HEADER" <<'PY'
+          import pathlib, re, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          required = {
+              'needle_load': r'int\s+needle_load\s*\(\s*const\s+unsigned\s+char\s*\*\s*\w+\s*,\s*unsigned\s+long\s+long\s+\w+\s*\)',
+              'needle_init': r'int\s+needle_init\s*\(\s*const\s+char\s*\*\s*\w+\s*,\s*const\s+char\s*\*\s*\w+\s*,\s*const\s+char\s*\*\s*\w+\s*\)',
+              'needle_complete': r'int\s+needle_complete\s*\(\s*const\s+char\s*\*\s*\w+\s*,\s*int\s+\w+\s*,\s*char\s*\*\s*\w+\s*,\s*int\s+\w+\s*\)',
+              'needle_reset': r'void\s+needle_reset\s*\(\s*void\s*\)'
+          }
+          for name, pattern in required.items():
+              if not re.search(pattern, text, re.S):
+                  raise SystemExit(f'Official Needle header signature mismatch: {name}')
+          if re.search(r'\bcactus_(?:load|init|complete)\s*\(', text):
+              raise SystemExit('Unexpected general Cactus API in Needle 3 header')
+          print('Pinned Needle header size and complete C API declarations verified.')
+          PY
+          echo "Official Needle binary/model SHA-256 checks and pinned header declaration checks passed."
+          ls -lh app/src/main/cpp/prebuilt/arm64-v8a/* app/src/main/assets/needle3.cact
+
+      - name: Verify ARM64 static library exports expected C API
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          LLVM_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$LLVM_BIN/llvm-ar" t app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a >/dev/null
+          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_load$'
+          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_init$'
+          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_complete$'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build pure-offline release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace :app:assembleOfflineRelease
+
+      - name: Build optional local Qwen bridge APK
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qwen_bridge_flavor }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace :app:assembleLocalBridgeRelease
+
+      - name: Verify APK manifest, ABI, model asset and 16 KB alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          APK="app/build/outputs/apk/offline/release/app-offline-release.apk"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          LLVM_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -s "$APK"
+
+          echo "[1/5] Offline manifest must have no INTERNET permission"
+          "$AAPT2" dump permissions "$APK" | tee /tmp/needle-permissions.txt
+          if grep -q 'android.permission.INTERNET' /tmp/needle-permissions.txt; then
+            echo "INTERNET permission found in offline APK" >&2; exit 1
+          fi
+
+          echo "[2/5] ARM64-only packaging and required assets"
+          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libneedle3_jni.so'
+          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libc++_shared.so'
+          unzip -Z1 "$APK" | grep -Fx 'assets/needle3.cact'
+          unzip -Z1 "$APK" | grep -Fx 'assets/automation_tools.json'
+          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64|riscv64)/'; then
+            echo "Unexpected ABI in APK" >&2; exit 1
+          fi
+
+          echo "[3/5] ZIP alignment"
+          "$ZIPALIGN" -c -P 16 4 "$APK"
+
+          echo "[4/5] Every packaged ELF LOAD segment must have >= 16 KB alignment"
+          mkdir -p /tmp/needle-apk-libs
+          unzip -o "$APK" 'lib/*/*.so' -d /tmp/needle-apk-libs >/dev/null
+          python3 - "$LLVM_BIN/llvm-readelf" /tmp/needle-apk-libs <<'PY'
+          import pathlib, re, subprocess, sys
+          readelf, root = sys.argv[1], pathlib.Path(sys.argv[2])
+          libs = list(root.rglob('*.so'))
+          if not libs:
+              raise SystemExit('No native shared libraries found in APK')
+          for lib in libs:
+              out = subprocess.check_output([readelf, '-lW', str(lib)], text=True)
+              loads = [line for line in out.splitlines() if re.match(r'\s*LOAD\s', line)]
+              if not loads:
+                  raise SystemExit(f'No LOAD segments found: {lib}')
+              for line in loads:
+                  match = re.search(r'(0x[0-9a-fA-F]+)\s*$', line)
+                  if not match or int(match.group(1), 16) < 0x4000:
+                      raise SystemExit(f'LOAD segment is not 16 KB aligned in {lib}: {line}')
+              relro = [line for line in out.splitlines() if re.match(r'\s*GNU_RELRO\s', line)]
+              if not relro:
+                  raise SystemExit(f'GNU_RELRO segment missing in {lib}')
+              for line in relro:
+                  fields = line.split()
+                  if len(fields) < 6:
+                      raise SystemExit(f'Cannot parse GNU_RELRO in {lib}: {line}')
+                  relro_end = int(fields[2], 16) + int(fields[5], 16)
+                  if relro_end % 0x4000 != 0:
+                      raise SystemExit(f'GNU_RELRO end is not 16 KB aligned in {lib}: {line}')
+              print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments aligned; GNU_RELRO checked')
+          PY
+
+          echo "[5/5] APK package SDK and native library checks"
+          "$AAPT2" dump badging "$APK" | grep -E "sdkVersion|targetSdkVersion"
+
+      - name: Generate checksums and stage deliverables
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          mkdir -p dist
+          cp app/build/outputs/apk/offline/release/app-offline-release.apk dist/needle3-offline-arm64.apk
+          if [[ -f app/build/outputs/apk/localBridge/release/app-localBridge-release.apk ]]; then
+            cp app/build/outputs/apk/localBridge/release/app-localBridge-release.apk dist/needle3-qwen-bridge-arm64.apk
+          fi
+          sha256sum dist/*.apk app/src/main/assets/needle3.cact app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a app/src/main/cpp/prebuilt/arm64-v8a/needle.h > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload APK and SHA-256 checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: needle3-android16-arm64-apk
+          path: ${{ env.PROJECT_DIR }}/dist/
+          retention-days: 30
+          if-no-files-found: error
