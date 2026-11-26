@@ -61,6 +61,17 @@ jobs:
           fi
           echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
 
+      - name: Inspect failing Kotlin layout declaration
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt"
+          test -f "$FILE"
+          echo "--- MainActivity.kt lines 90-155 ---"
+          nl -ba "$FILE" | sed -n '90,155p'
+          echo "--- ScrollView and fillViewport declarations ---"
+          grep -nE 'ScrollView|fillViewport|val root|var root|setContentView|LinearLayout' "$FILE" || true
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
