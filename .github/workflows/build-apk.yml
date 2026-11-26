@@ -61,6 +61,26 @@ jobs:
           fi
           echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
 
+      - name: Apply verified Kotlin ScrollView property fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt"
+          python3 - "$FILE" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = "            fillViewport = true"
+          new = "            isFillViewport = true"
+          count = s.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one ScrollView fillViewport assignment; found {count}")
+          p.write_text(s.replace(old, new, 1))
+          print("Applied Android ScrollView Kotlin synthetic-property correction.")
+          PY
+          grep -n -B2 -A3 'isFillViewport' "$FILE"
+
       - name: Inspect failing Kotlin layout declaration
         shell: bash
         run: |
