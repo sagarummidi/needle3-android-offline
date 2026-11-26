@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "needle3-android-apk-project.zip"
+      - "needle3-android-apk-project.zip,"
       - "app/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -34,8 +34,8 @@ jobs:
           set -euo pipefail
           SRC="$RUNNER_TEMP/needle3-project"
           mkdir -p "$SRC"
-          if [[ -f "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" ]]; then
-            python3 - "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" "$SRC" <<'PY'
+          if [[ -f "$GITHUB_WORKSPACE/needle3-android-apk-project.zip," ]]; then
+            python3 - "$GITHUB_WORKSPACE/needle3-android-apk-project.zip," "$SRC" <<'PY'
           import sys, zipfile
           archive = zipfile.ZipFile(sys.argv[1])
           for name in archive.namelist():
@@ -46,7 +46,7 @@ jobs:
           elif [[ -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
             cp -a "$GITHUB_WORKSPACE/." "$SRC/"
           else
-            echo "Upload needle3-android-apk-project.zip to the repository root or commit extracted project files." >&2
+            echo "Upload needle3-android-apk-project.zip, to the repository root or commit extracted project files." >&2
             exit 1
           fi
           if [[ ! -f "$SRC/app/build.gradle.kts" ]]; then
