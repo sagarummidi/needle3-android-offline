@@ -189,14 +189,39 @@ jobs:
               relro = [line for line in out.splitlines() if re.match(r'\s*GNU_RELRO\s', line)]
               if not relro:
                   raise SystemExit(f'GNU_RELRO segment missing in {lib}')
+              parsed_loads = []
+              for line in loads:
+                  fields = line.split()
+                  if len(fields) < 8:
+                      raise SystemExit(f'Cannot parse LOAD segment in {lib}: {line}')
+                  parsed_loads.append({
+                      'start': int(fields[2], 16),
+                      'end': int(fields[2], 16) + int(fields[5], 16),
+                      'flags': fields[6],
+                  })
               for line in relro:
                   fields = line.split()
-                  if len(fields) < 6:
+                  if len(fields) < 8:
                       raise SystemExit(f'Cannot parse GNU_RELRO in {lib}: {line}')
-                  relro_end = int(fields[2], 16) + int(fields[5], 16)
-                  if relro_end % 0x4000 != 0:
-                      raise SystemExit(f'GNU_RELRO end is not 16 KB aligned in {lib}: {line}')
-              print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments aligned; GNU_RELRO checked')
+                  relro_start = int(fields[2], 16)
+                  relro_end = relro_start + int(fields[5], 16)
+                  if relro_end % 0x4000 == 0:
+                      continue
+                  # Android's documented alternative: RELRO may end unaligned
+                  # when it occupies the entire remainder of its writable LOAD.
+                  containing = [
+                      segment for segment in parsed_loads
+                      if 'W' in segment['flags']
+                      and segment['start'] <= relro_start
+                      and relro_end <= segment['end']
+                  ]
+                  if not any(segment['end'] == relro_end for segment in containing):
+                      raise SystemExit(
+                          f'GNU_RELRO is neither 16 KB end-aligned nor the end of '
+                          f'its writable LOAD segment in {lib}: {line}; '
+                          f'containing writable LOADs={containing}'
+                      )
+              print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments aligned; GNU_RELRO meets Android 16 KB rules')
           PY
 
           echo "[5/5] APK package SDK and native library checks"
