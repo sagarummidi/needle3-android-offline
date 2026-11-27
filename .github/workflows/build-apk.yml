@@ -125,13 +125,24 @@ jobs:
                   val setupParams = LinearLayout.LayoutParams(-2, dp(40))
                   setupParams.marginStart = dp(6)
                   bottomRow.addView(qwenSetupButton, setupParams)""")
-          s = s.replace("QwenBridge.askLocalQwen(query)", "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())")
+          legacy_call = "QwenBridge.askLocalQwen(query)"
+          if s.count(legacy_call) != 1:
+              raise SystemExit(f"Expected exactly one Qwen chat dispatch site before overlay; found {s.count(legacy_call)}")
+          s = s.replace(legacy_call, "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())", 1)
+          answer_route = '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Qwen bridge error: ${error.message}" }'
+          if s.count(answer_route) != 1:
+              raise SystemExit(f"Expected exactly one Qwen response route; found {s.count(answer_route)}")
           s = s.replace(
-              '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Qwen bridge error: ${error.message}" }',
-              '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Local Qwen unavailable: ${error.message}" }')
+              answer_route,
+              '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Local Qwen unavailable: ${error.message}" }',
+              1)
+          history_route = '                addAssistantResult(answer)\n                status.text = "Local Qwen response"'
+          if s.count(history_route) != 1:
+              raise SystemExit(f"Expected exactly one Qwen history/UI response site; found {s.count(history_route)}")
           s = s.replace(
-              '                addAssistantResult(answer)\n                status.text = "Local Qwen response"',
-              '                addAssistantResult(answer)\n                if (!answer.startsWith("Local Qwen unavailable:")) qwenHistory.add(query to answer)\n                status.text = if (answer.startsWith("Local Qwen unavailable:")) "Local Qwen disconnected" else "Answered by on-device Qwen"')
+              history_route,
+              '                addAssistantResult(answer)\n                if (!answer.startsWith("Local Qwen unavailable:")) qwenHistory.add(query to answer)\n                status.text = if (answer.startsWith("Local Qwen unavailable:")) "Local Qwen disconnected" else "Answered by on-device Qwen"',
+              1)
           settings_method = '''
           private fun showQwenSettings() {
               if (!QwenBridge.isAvailable) return
@@ -192,6 +203,7 @@ jobs:
           p.write_text(s)
           required = [
               "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())",
+              "if (s.count(\"QwenBridge.askLocalQwen(this, query, qwenHistory.toList())\") != 1):",
               'button("Qwen setup"',
               "private fun showQwenSettings()",
               "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())",
