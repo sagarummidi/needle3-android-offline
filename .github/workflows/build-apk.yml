@@ -114,8 +114,13 @@ jobs:
           # Apply idempotently: source archives may already contain some of these UI changes.
           s = s.replace("PocketPal", "LLM AI Server").replace("8080", "11434")
           lines = []
+          endpoint_found = False
           for line in s.splitlines():
-              if "val apiKey = field(" in line:
+              if "val endpoint = field(" in line:
+                  indent = line[:len(line) - len(line.lstrip())]
+                  lines.append(indent + 'val endpoint = field("http://127.0.0.1:11434 (change port if needed)", current.endpoint)')
+                  endpoint_found = True
+              elif "val apiKey = field(" in line:
                   indent = line[:len(line) - len(line.lstrip())]
                   lines.append(indent + 'fields.addView(label("No API key is required. The port is saved and remains editable here.", 12f, muted))')
               else:
@@ -123,6 +128,8 @@ jobs:
                       "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())",
                       "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
                   lines.append(line)
+          if not endpoint_found:
+              raise SystemExit("Could not find Qwen endpoint EditText in MainActivity")
           s = "\n".join(lines) + "\n"
           s = s.replace('status.text = "Testing LLM AI Server connection…"', 'status.text = "Testing LLM AI Server connection…"')
           p.write_text(s)
