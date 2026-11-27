@@ -203,12 +203,13 @@ jobs:
           p.write_text(s)
           required = [
               "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())",
-              "if (s.count(\"QwenBridge.askLocalQwen(this, query, qwenHistory.toList())\") != 1):",
               'button("Qwen setup"',
               "private fun showQwenSettings()",
               "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())",
               "http://127.0.0.1:11434"
           ]
+          if s.count("QwenBridge.askLocalQwen(this, query, qwenHistory.toList())") != 1:
+              raise SystemExit("Qwen chat dispatch must appear exactly once after overlay")
           missing = [item for item in required if item not in s]
           if missing:
               raise SystemExit("MainActivity overlay missing required integration points: " + repr(missing))
