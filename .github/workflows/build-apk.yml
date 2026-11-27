@@ -1,7 +1,17 @@
-name: Build Needle 3 Offline Android ARM64 APK
+name: Build Needle 3 Offline + PocketPal Qwen Android ARM64 APK
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "needle3-android-apk-project.zip,"
+      - "release-signing-final (2).patch"
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
     branches: [main]
     paths:
       - "needle3-android-apk-project.zip,"
@@ -19,7 +29,7 @@ on:
         default: false
         type: boolean
       build_qwen_bridge_flavor:
-        description: "Also build optional localBridge release APK (this flavor has broad INTERNET permission)"
+        description: "Also build optional localBridge release APK for PocketPal localhost integration"
         required: false
         default: false
         type: boolean
@@ -212,13 +222,13 @@ jobs:
           echo "NEEDLE_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
           echo "NORMALIZED_EXPECTED_CERT_SHA256=$NORMALIZED_EXPECTED" >> "$GITHUB_ENV"
 
-      - name: Build pure-offline debug validation APK
+      - name: Build offline and local-Qwen debug validation APK
         if: env.IS_RELEASE != 'true'
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleOfflineDebug
+          gradle --no-daemon --stacktrace :app:assembleOfflineDebug :app:assembleLocalBridgeDebug
 
       - name: Build signed pure-offline release APK
         if: env.IS_RELEASE == 'true'
@@ -341,6 +351,15 @@ jobs:
               print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments aligned; GNU_RELRO meets Android 16 KB rules')
           PY
 
+          if [[ "$IS_RELEASE" != "true" ]]; then
+            echo "[Qwen bridge] Verify localBridge debug APK and manifest permission"
+            BRIDGE_APK="app/build/outputs/apk/localBridge/debug/app-localBridge-debug.apk"
+            test -s "$BRIDGE_APK"
+            "$AAPT2" dump permissions "$BRIDGE_APK" | grep -q "android.permission.INTERNET"
+            "$AAPT2" dump badging "$BRIDGE_APK" | grep -Fq "com.local.needle3.qwenbridge"
+            grep -q "127.0.0.1" app/src/localBridge/java/com/local/needle3/QwenBridge.kt
+            grep -q "localhost" app/src/localBridge/java/com/local/needle3/QwenBridge.kt
+          fi
           echo "[5/5] APK package SDK and native library checks"
           "$AAPT2" dump badging "$APK" | grep -E "sdkVersion|targetSdkVersion"
 
@@ -385,6 +404,7 @@ jobs:
             if [[ -f dist-CERT_SHA256.txt ]]; then cp dist-CERT_SHA256.txt dist/CERT_SHA256.txt; fi
           else
             cp app/build/outputs/apk/offline/debug/app-offline-debug.apk dist/needle3-offline-arm64.apk
+            cp app/build/outputs/apk/localBridge/debug/app-localBridge-debug.apk dist/needle3-qwen-bridge-arm64-debug.apk
           fi
           sha256sum dist/*.apk app/src/main/assets/needle3.cact app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a app/src/main/cpp/prebuilt/arm64-v8a/needle.h > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
