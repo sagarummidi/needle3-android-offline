@@ -157,6 +157,9 @@ Java_com_local_needle3_EmbeddedQwenBridge_nativeGenerate(JNIEnv * env, jobject, 
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_model == nullptr || g_context == nullptr) return to_jstring(env, "ERROR:model_not_loaded");
     if (maxTokens <= 0 || maxTokens > 96) return to_jstring(env, "ERROR:invalid_token_limit");
+    // Each request is an independent chat turn: discard the previous KV cache before
+    // decoding from position zero, otherwise subsequent prompts reuse stale context.
+    llama_memory_clear(llama_get_memory(g_context), true);
     const std::string user = from_jstring(env, jUserPrompt);
     if (user.empty() || user.size() > 8192) return to_jstring(env, "ERROR:prompt_empty_or_too_long");
 
