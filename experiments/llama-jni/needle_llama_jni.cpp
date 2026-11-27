@@ -132,7 +132,7 @@ Java_com_local_needle3_EmbeddedQwenBridge_nativeLoadModel(JNIEnv * env, jobject,
     }
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0; // Conservative CPU-only first pass for 6 GB devices.
-    model_params.use_mmap = true;
+    // Keep upstream default mmap behavior; this pinned API has no use_mmap field.
     g_model = llama_model_load_from_file(path.c_str(), model_params);
     if (g_model == nullptr) return -2;
 
