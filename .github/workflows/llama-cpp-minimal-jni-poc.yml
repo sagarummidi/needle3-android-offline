@@ -60,10 +60,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          LLVM_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           LIB=build/llama-jni/libneedle_llama_jni.so
           test -s "$LIB"
           file "$LIB"
-          llvm-readelf -h "$LIB"
-          llvm-readelf -l "$LIB" | grep -E 'LOAD|GNU_RELRO'
-          llvm-nm -D "$LIB" | grep Java_com_cactus_needle_inference_NativeRuntime_nativeBuildInfo
+          "$LLVM_BIN/llvm-readelf" -h "$LIB"
+          "$LLVM_BIN/llvm-readelf" -l "$LIB" | grep -E 'LOAD|GNU_RELRO'
+          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_cactus_needle_inference_NativeRuntime_nativeBuildInfo
           sha256sum "$LIB"
