@@ -1,0 +1,31 @@
+name: Inspect Needle app integration build surface
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/llama-cpp-minimal-jni-poc
+    paths:
+      - ".github/workflows/inspect-needle-build-surface.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inspect Android build and existing Qwen wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q 'needle3-android-apk-project.zip,' -d extracted
+          for f in extracted/app/build.gradle.kts extracted/app/src/main/cpp/CMakeLists.txt extracted/app/src/main/AndroidManifest.xml extracted/gradle/wrapper/gradle-wrapper.properties extracted/app/src/main/java/com/local/needle3/QwenBridge.kt; do
+            if [ -f "$f" ]; then echo "=== $f ==="; cat "$f"; else echo "=== MISSING: $f ==="; fi
+          done
+          echo '=== APP SOURCE TREE ==='
+          find extracted/app/src -maxdepth 6 -type f | sort
+          echo '=== PATCH HEADER ==='
+          sed -n '1,100p' 'release-signing-final (2).patch'
+          echo '=== ARCHIVE TOP LEVEL ==='
+          find extracted -maxdepth 2 -type f | sort
