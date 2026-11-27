@@ -270,3 +270,38 @@ Sources:
 - https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-qpr2-release/core/res/AndroidManifest.xml
 - https://github.com/alexeyw/knotwork/blob/main/app/src/androidTest/java/app/knotwork/android/AppFunctionsEndToEndTest.kt
 - https://developer.android.com/reference/kotlin/android/app/appfunctions/AppFunctionManager.html
+
+
+## 13. Vesta source-level audit: model validation and tool dispatch
+
+Vesta's source provides a particularly useful example of validating the model before committing to a large architecture.
+
+Relevant files:
+- https://github.com/RisorseArtificiali/vesta/blob/main/scripts/benchmark/run.ts
+- https://github.com/RisorseArtificiali/vesta/blob/main/docs/FASE0-RESULTS.md
+- https://github.com/RisorseArtificiali/vesta/blob/main/apps/mobile/lib/orchestrator/response-parser.ts
+- https://github.com/RisorseArtificiali/vesta/blob/main/apps/mobile/lib/orchestrator/tool-dispatcher.ts
+- https://github.com/RisorseArtificiali/vesta/blob/main/apps/mobile/lib/tools/tool-registry.ts
+- https://github.com/RisorseArtificiali/vesta/blob/main/apps/mobile/lib/orchestrator/orchestrator.ts
+
+Observed patterns:
+- A benchmark of 100 prompts (50 Italian, 50 English) was run before the main app infrastructure was built.
+- The benchmark separates JSON validity, correct tool selection, parameter correctness, latency and difficulty.
+- The author's Qwen3 4B results show 97.8% tool accuracy and 98.9% JSON validity on easy+medium prompts, but only 30% tool accuracy on ambiguous prompts; the author interprets this as appropriate clarification behavior. These are author-reported results on a different device/model and must be reproduced.
+- The system prompt iteration improved easy+medium tool accuracy from 42.2% to 97.8% in that dataset, demonstrating that prompt/schema design is a measurable engineering variable.
+- The parser strips think tags, accepts pure/fenced/embedded balanced JSON, and detects truncated tool-call attempts so partial JSON is not displayed as a normal answer.
+- The dispatcher validates required fields, primitive types and selected date/time formats before calling native code, and normalizes a known date-format mismatch.
+- Tool definitions carry per-tool confirmation requirements and a returnsData flag for read/query tools that need a second model pass.
+- The prompt builder keeps the system prefix stable and places volatile date context in the per-turn user message to preserve the llama.cpp KV-cache prefix; the project reports large warm-turn and cold-prefix improvements on a Pixel 10 Pro.
+
+Limitations we must not copy:
+- The parser/dispatcher does not establish that the original user request explicitly authorized the selected tool; model output can still be a false positive.
+- Some non-destructive actions are configured without confirmation. That is a product policy choice, not a safe default for our first release.
+- The benchmark's 4-tool dataset is much narrower than our planned workflow catalogue and does not establish safety against prompt injection or malicious workflow content.
+- Pixel 10 Pro timings and Qwen3 4B accuracy are not target-device evidence.
+
+Our adaptation:
+- Build a larger dataset with explicit no-action prompts, ambiguous requests, negations, multilingual requests, prompt-injection examples and every tool's required/optional argument boundaries.
+- Score false-positive tool selection separately from missed actions; a false-positive on a sensitive tool must carry a much larger penalty than a missed convenience action.
+- Run the same fixed dataset on the exact target GGUF model and on-device runtime, then repeat after prompt or model changes.
+- Use deterministic policy checks against the original user prompt in addition to JSON/schema validation and human approval.
