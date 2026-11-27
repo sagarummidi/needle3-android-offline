@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "needle3-android-apk-project.zip,"
+      - "release-signing-final (2).patch"
       - "app/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -59,6 +60,17 @@ jobs:
             rm -rf "$SRC"
             mv "$temp" "$SRC"
           fi
+          # The uploaded patch's workflow hunk targets a file absent from this ZIP.
+          # Apply only the three source-project files; this repository workflow remains authoritative.
+          PATCH="$RUNNER_TEMP/needle3-source-files.patch"
+          awk '/^diff --git a\\/.github\\/workflows\\/build-apk.yml/ { exit } { print }' \\
+            "$GITHUB_WORKSPACE/release-signing-final (2).patch" > "$PATCH"
+          test -s "$PATCH"
+          patch --dry-run -p1 -d "$SRC" -i "$PATCH"
+          patch -p1 -d "$SRC" -i "$PATCH"
+          test -f "$SRC/RELEASE_SIGNING.md"
+          grep -q 'verifyReleaseSigning' "$SRC/app/build.gradle.kts"
+          echo "Applied and verified release-signing source changes from uploaded patch."
           echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
 
       - name: Apply verified Kotlin ScrollView property fix
@@ -155,27 +167,27 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build pure-offline release APK
+      - name: Build pure-offline debug validation APK (release signing not configured yet)
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleOfflineRelease
+          gradle --no-daemon --stacktrace :app:assembleOfflineDebug
 
-      - name: Build optional local Qwen bridge APK
+      - name: Build optional local Qwen bridge debug validation APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qwen_bridge_flavor }}
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleLocalBridgeRelease
+          gradle --no-daemon --stacktrace :app:assembleLocalBridgeDebug
 
       - name: Verify APK manifest, ABI, model asset and 16 KB alignment
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          APK="app/build/outputs/apk/offline/release/app-offline-release.apk"
+          APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
           AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           LLVM_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -264,9 +276,9 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR"
           mkdir -p dist
-          cp app/build/outputs/apk/offline/release/app-offline-release.apk dist/needle3-offline-arm64.apk
-          if [[ -f app/build/outputs/apk/localBridge/release/app-localBridge-release.apk ]]; then
-            cp app/build/outputs/apk/localBridge/release/app-localBridge-release.apk dist/needle3-qwen-bridge-arm64.apk
+          cp app/build/outputs/apk/offline/debug/app-offline-debug.apk dist/needle3-offline-arm64.apk
+          if [[ -f app/build/outputs/apk/localBridge/debug/app-localBridge-debug.apk ]]; then
+            cp app/build/outputs/apk/localBridge/debug/app-localBridge-debug.apk dist/needle3-qwen-bridge-arm64.apk
           fi
           sha256sum dist/*.apk app/src/main/assets/needle3.cact app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a app/src/main/cpp/prebuilt/arm64-v8a/needle.h > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
