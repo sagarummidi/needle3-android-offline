@@ -103,6 +103,22 @@ jobs:
           for lib in "$PROJECT_DIR"/app/src/main/jniLibs/arm64-v8a/*.so; do
             "$LLVM_BIN/llvm-readelf" -h "$lib" | grep -q AArch64
           done
+          python3 - "$LLVM_BIN/llvm-readelf" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a" <<'PY'
+          import pathlib, re, subprocess, sys
+          readelf, root = sys.argv[1], pathlib.Path(sys.argv[2])
+          for lib in root.glob("*.so"):
+              out = subprocess.check_output([readelf, "-lW", str(lib)], text=True)
+              loads = [line for line in out.splitlines() if re.match(r"\\s*LOAD\\s", line)]
+              if not loads:
+                  raise SystemExit(f"No LOAD segments in {lib.name}")
+              for line in loads:
+                  align = int(line.split()[-1], 16)
+                  if align < 0x4000:
+                      raise SystemExit(f"16 KB alignment failure in {lib.name}: {line}")
+              if not any(re.match(r"\\s*GNU_RELRO\\s", line) for line in out.splitlines()):
+                  raise SystemExit(f"GNU_RELRO missing in {lib.name}")
+              print(f"PASS 16 KB LOAD alignment + GNU_RELRO: {lib.name}")
+          PY
       - name: Add embedded-only flavor, model import and chat UI
         shell: bash
         run: |
