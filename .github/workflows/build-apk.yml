@@ -106,6 +106,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3"
           cp "$GITHUB_WORKSPACE/needle3-bridge/QwenBridge.kt" "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3/QwenBridge.kt"
+          cp "$GITHUB_WORKSPACE/needle3-bridge/QwenBridgeOffline.kt" "$PROJECT_DIR/app/src/offline/java/com/local/needle3/QwenBridge.kt"
           python3 - "$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt" <<'PY'
           from pathlib import Path
           import sys
