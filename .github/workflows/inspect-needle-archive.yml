@@ -26,7 +26,7 @@ jobs:
           mkdir extracted
           unzip -q "$ARCHIVE" -d extracted
           echo '=== BUILD / MANIFEST / KOTLIN FILES ==='
-          find extracted -type f \\( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'AndroidManifest.xml' -o -name '*.kt' -o -name 'CMakeLists.txt' \\) -print | sort
+          find extracted -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'AndroidManifest.xml' -o -name '*.kt' -o -name 'CMakeLists.txt' \) -print | sort
           echo '=== PACKAGE DECLARATIONS ==='
           grep -RIn --include='*.kt' '^package ' extracted || true
           echo '=== NATIVE / INFERENCE REFERENCES ==='
