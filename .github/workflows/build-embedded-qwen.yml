@@ -115,7 +115,7 @@ jobs:
           s = gradle.read_text()
           anchor = '    flavorDimensions += "mode"'
           if anchor not in s: raise SystemExit("Flavor dimension anchor missing")
-          s = s.replace(anchor, '    buildFeatures { buildConfig = true }\\n\\n' + anchor, 1)
+          s = s.replace(anchor, '    buildFeatures { buildConfig = true }\n\n' + anchor, 1)
           flavor = '''        create("embedded") {
                       dimension = "mode"
                       applicationIdSuffix = ".embedded"
@@ -220,12 +220,12 @@ jobs:
               if n != 1: raise SystemExit(f"{label}: expected one anchor, found {n}")
               s = s.replace(old, new, 1)
 
-          once("import android.content.ClipboardManager\\n",
-               "import android.content.ClipboardManager\\nimport android.content.Intent\\n", "Intent import")
-          once("    private lateinit var qwenButton: Button\\n",
-               "    private lateinit var qwenButton: Button\\n    private lateinit var importModelButton: Button\\n    private lateinit var embeddedButton: Button\\n    private val embeddedQwen by lazy { EmbeddedQwenBridge() }\\n    @Volatile private var embeddedModelLoaded = false\\n",
+          once("import android.content.ClipboardManager\n",
+               "import android.content.ClipboardManager\nimport android.content.Intent\n", "Intent import")
+          once("    private lateinit var qwenButton: Button\n",
+               "    private lateinit var qwenButton: Button\n    private lateinit var importModelButton: Button\n    private lateinit var embeddedButton: Button\n    private val embeddedQwen by lazy { EmbeddedQwenBridge() }\n    @Volatile private var embeddedModelLoaded = false\n",
                "Embedded UI state")
-          once("        initializeEngine()\\n",
+          once("        initializeEngine()\n",
                """        if (BuildConfig.FLAVOR == "embedded") {
                       status.text = "Embedded Qwen · import the verified GGUF to begin"
                       runButton.visibility = View.GONE
@@ -235,7 +235,7 @@ jobs:
                       initializeEngine()
                   }
           """, "Engine isolation")
-          once("        composerWrap.addView(bottomRow)\\n",
+          once("        composerWrap.addView(bottomRow)\n",
                """        composerWrap.addView(bottomRow)
                   val embeddedRow = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
@@ -316,7 +316,7 @@ jobs:
               }
 
               private fun approveButtonOrHide()""", "Embedded inference handlers")
-          once("    override fun onDestroy() {\\n        worker.shutdown()",
+          once("    override fun onDestroy() {\n        worker.shutdown()",
                """    override fun onDestroy() {
                   if (embeddedModelLoaded) worker.execute { embeddedQwen.nativeUnload() }
                   worker.shutdown()""", "Native unload lifecycle")
