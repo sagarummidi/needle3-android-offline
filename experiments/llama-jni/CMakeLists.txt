@@ -12,6 +12,9 @@ set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 
+# Android 15/16 16 KB page-size compatibility for every shared library.
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro")
+
 add_subdirectory("${LLAMA_CPP_SOURCE_DIR}" llama.cpp)
 
 add_library(needle_llama_jni SHARED needle_llama_jni.cpp)
