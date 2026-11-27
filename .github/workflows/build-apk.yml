@@ -11,7 +11,6 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - "needle3-bridge/**"
-      - "needle3-bridge/**"
       - ".github/workflows/build-apk.yml"
   pull_request:
     branches: [main]
@@ -23,6 +22,7 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/build-apk.yml"
+      - "needle3-bridge/**"
   workflow_dispatch:
     inputs:
       build_release:
@@ -99,40 +99,6 @@ jobs:
           grep -q 'verifyReleaseSigning' "$SRC/app/build.gradle.kts"
           echo "Applied and verified release-signing source changes from uploaded patch."
           echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
-
-      - name: Apply LLM AI Server localhost bridge overlay
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3"
-          cp "$GITHUB_WORKSPACE/needle3-bridge/QwenBridge.kt" "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3/QwenBridge.kt"
-          python3 - "$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt" <<'PY'
-          from pathlib import Path
-          import sys
-          p = Path(sys.argv[1])
-          s = p.read_text()
-          replacements = {
-              "General chat can still use local Qwen if PocketPal is connected; action requests remain disabled.": "General chat can still use the local LLM AI Server if it is running; action requests remain disabled.",
-              "Build the Local Qwen Bridge flavor and connect it to PocketPal's on-device API to enable general conversation.": "Build the Local Qwen Bridge flavor and connect it to LLM AI Server with llama.cpp to enable general conversation.",
-              "Open PocketPal, load your Qwen model, enable its Local API Server on 127.0.0.1:8080, then check Qwen setup here.": "Open LLM AI Server with llama.cpp, load your Qwen profile, tap Start API/WebUI, then check Qwen setup here. Default port: 11434.",
-              "Connect to the model already running inside PocketPal. This connection stays on 127.0.0.1; LAN and cloud endpoints are rejected.": "Connect to the model running in LLM AI Server with llama.cpp. This connection stays on this phone (127.0.0.1); LAN and cloud endpoints are rejected.",
-              'field("http://127.0.0.1:8080", current.endpoint)': 'field("http://127.0.0.1:11434 (change port if needed)", current.endpoint)',
-              'val apiKey = field("PocketPal API key (leave blank if not configured)", current.apiKey, true)': 'fields.addView(label("No API key is required. The port is saved and remains editable here.", 12f, muted))',
-              "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())": "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())",
-              'status.text = "Testing PocketPal connection…"': 'status.text = "Testing LLM AI Server connection…"'
-          }
-          for old, new in replacements.items():
-              count = s.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected exactly one occurrence for replacement, got {count}: {old}")
-              s = s.replace(old, new, 1)
-          p.write_text(s)
-          if "PocketPal" in s or "8080" in s or "apiKey" in s:
-              raise SystemExit("Stale PocketPal API references remain in MainActivity")
-          print("Applied exact LLM AI Server MainActivity overlay.")
-          PY
-          grep -nE '11434|LLM AI Server|No API key' "$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt"
-          grep -q 'DEFAULT_ENDPOINT = "http://127.0.0.1:11434"' "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3/QwenBridge.kt"
 
       - name: Apply LLM AI Server localhost bridge overlay
         shell: bash
