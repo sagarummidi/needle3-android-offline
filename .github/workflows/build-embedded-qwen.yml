@@ -333,6 +333,21 @@ jobs:
           if missing: raise SystemExit("Missing embedded integration points: " + repr(missing))
           print("Embedded Qwen model picker, pinned checksum verification, CPU inference and unload lifecycle wired.")
           PY
+      - name: Apply verified Android ScrollView Kotlin property fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt"
+          python3 - "$FILE" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = "            fillViewport = true"
+          if s.count(old) != 1:
+              raise SystemExit(f"Expected one ScrollView fillViewport property; found {s.count(old)}")
+          p.write_text(s.replace(old, "            isFillViewport = true", 1))
+          PY
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
