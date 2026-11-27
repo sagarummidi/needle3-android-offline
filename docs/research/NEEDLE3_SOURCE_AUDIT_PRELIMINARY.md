@@ -259,3 +259,33 @@ References:
 - https://developer.android.com/reference/kotlin/android/app/appfunctions/AppFunctionManager.html
 
 Conclusion for the Android 16 target: do not design our public app around calling arbitrary third-party AppFunctions. AppFunctions may still be useful for exposing our own app's declared workflows to privileged system agents, where the OEM/system grants access. This is a capability exposure mechanism, not a universal app-automation API.
+
+
+## 11. Later safety-hardened ZIP — useful candidate, not yet production-ready
+
+The separate Library archive needle3-android-apk-project-safety-hardened.zip contains a ToolPolicy.kt and a revised MainActivity. It is not the ZIP tracked by the audited main commit and has not passed Android Gradle/NDK CI or target-device testing. Its README explicitly says its policy smoke suite was run against lightweight stubs and that the modified candidate has not been built or installed.
+
+What it improves:
+- deterministic pre-inference eligibility: Needle is skipped for ordinary questions and raw JSON prompts;
+- explicit negation/informational request rejection;
+- URL and GitHub owner/repository argument checks against the original prompt;
+- note content must be present in the prompt;
+- removal of misleading organize_file and process_clipboard tools;
+- process-global Needle context reset before each independent action;
+- immutable snapshots of calls, confidence and source prompt for the approval button;
+- stale approval view removal when a new Run request starts;
+- final policy validation repeated inside ToolExecutor before writes/copying.
+
+What still needs correction or testing:
+- the negation regex does not cover common forms such as "not", "cannot", "can't", "won't" and "shouldn't"; e.g. "I will not save a note" may still be classified as an explicit save request;
+- the informational/negation regex can also block a positive action if quoted user text contains a negated phrase; parsing must distinguish quoted payload from the user's instruction;
+- URL normalization lowercases the entire URL and strips trailing slashes, which can conflate case-sensitive paths or distinct resources. Canonicalization should lowercase only scheme/host and preserve path/query/fragment semantics;
+- duplicate tool calls and unexpected extra argument keys are not explicitly rejected;
+- save_note has no explicit upper size bound;
+- prepare_message validates non-empty/bounded text but does not bind the generated draft to user-supplied facts; the approval preview remains essential;
+- the approval executor still runs from the AlertDialog positive-button callback on the main thread;
+- resetSession() nulls pendingApprovalView but does not remove the old View from the feed;
+- the ZIP does not include executable unit tests for ToolPolicy; SAFETY_TEST_CASES.md is a manual test list;
+- the Qwen history/reset integration in the current main-branch overlay still needs a deliberate merge: reset must clear both Needle context and Qwen history, and the Qwen route must remain independent of the action gate.
+
+Conclusion: this ZIP is a promising source of safety improvements, not a patch to copy wholesale. Port the policy as a pure, tested domain component; strengthen negation and URL parsing; bind approvals to immutable proposal IDs and hashes; move execution off the UI thread; then build and test on the target device.
