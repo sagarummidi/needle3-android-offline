@@ -108,42 +108,100 @@ jobs:
           cp "$GITHUB_WORKSPACE/needle3-bridge/QwenBridge.kt" "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3/QwenBridge.kt"
           python3 - "$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt" <<'PY'
           from pathlib import Path
-          import re, sys
+          import sys
           p = Path(sys.argv[1])
           s = p.read_text()
-          # Apply idempotently: source archives may already contain some of these UI changes.
           s = s.replace("PocketPal", "LLM AI Server").replace("8080", "11434")
-          lines = []
-          endpoint_found = False
-          for line in s.splitlines():
-              if "val endpoint = field(" in line:
-                  indent = line[:len(line) - len(line.lstrip())]
-                  lines.append(indent + 'val endpoint = field("http://127.0.0.1:11434 (change port if needed)", current.endpoint)')
-                  endpoint_found = True
-              elif "val apiKey = field(" in line:
-                  indent = line[:len(line) - len(line.lstrip())]
-                  lines.append(indent + 'fields.addView(label("No API key is required. The port is saved and remains editable here.", 12f, muted))')
-              else:
-                  line = line.replace(
-                      "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())",
-                      "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
-                  lines.append(line)
-          if not endpoint_found:
-              print("MainActivity endpoint-related lines:")
-              print("\\n".join(line for line in s.splitlines() if "endpoint" in line.lower() or "pocketpal" in line.lower() or "api key" in line.lower()))
-              raise SystemExit("Could not find Qwen endpoint EditText in MainActivity")
-          s = "\n".join(lines) + "\n"
-          s = s.replace('status.text = "Testing LLM AI Server connection…"', 'status.text = "Testing LLM AI Server connection…"')
+          s = s.replace(
+              "    private lateinit var qwenButton: Button",
+              "    private lateinit var qwenButton: Button\n    private val qwenHistory = mutableListOf<Pair<String, String>>()")
+          s = s.replace(
+              "        bottomRow.addView(qwenButton, qParams)",
+              """        bottomRow.addView(qwenButton, qParams)
+                  val qwenSetupButton = button("Qwen setup", Color.rgb(30, 41, 59)) { showQwenSettings() }.apply {
+                      visibility = if (QwenBridge.isAvailable) View.VISIBLE else View.GONE
+                  }
+                  val setupParams = LinearLayout.LayoutParams(-2, dp(40))
+                  setupParams.marginStart = dp(6)
+                  bottomRow.addView(qwenSetupButton, setupParams)""")
+          s = s.replace("QwenBridge.askLocalQwen(query)", "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())")
+          s = s.replace(
+              '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Qwen bridge error: ${error.message}" }',
+              '            val answer = try { QwenBridge.askLocalQwen(this, query, qwenHistory.toList()) } catch (error: Exception) { "Local Qwen unavailable: ${error.message}" }')
+          s = s.replace(
+              '                addAssistantResult(answer)\n                status.text = "Local Qwen response"',
+              '                addAssistantResult(answer)\n                if (!answer.startsWith("Local Qwen unavailable:")) qwenHistory.add(query to answer)\n                status.text = if (answer.startsWith("Local Qwen unavailable:")) "Local Qwen disconnected" else "Answered by on-device Qwen"')
+          settings_method = '''
+          private fun showQwenSettings() {
+              if (!QwenBridge.isAvailable) return
+              val current = QwenBridge.settings(this)
+              val fields = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  setPadding(dp(20), dp(8), dp(20), 0)
+              }
+              fun field(hintText: String, value: String, uri: Boolean = false): EditText {
+                  val edit = EditText(this).apply {
+                      hint = hintText
+                      setText(value)
+                      textSize = 14f
+                      inputType = if (uri) android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                          else android.text.InputType.TYPE_CLASS_TEXT
+                  }
+                  fields.addView(edit, LinearLayout.LayoutParams(-1, dp(52)))
+                  return edit
+              }
+              fields.addView(label("Connect to the model running in LLM AI Server with llama.cpp. Only this phone's loopback address is accepted.", 12f, muted))
+              val endpoint = field("http://127.0.0.1:11434 (editable port)", current.endpoint, true)
+              val model = field("Model ID (leave blank to auto-detect loaded model)", current.model)
+              fields.addView(label("No API key is required. Your endpoint and model selection are saved on this phone.", 12f, muted))
+              val dialog = AlertDialog.Builder(this)
+                  .setTitle("Local Qwen connection")
+                  .setView(fields)
+                  .setNegativeButton("Cancel", null)
+                  .setPositiveButton("Save & test", null)
+                  .create()
+              dialog.setOnShowListener {
+                  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                      try {
+                          QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())
+                          dialog.dismiss()
+                          status.text = "Testing LLM AI Server…"
+                          worker.execute {
+                              val result = runCatching { QwenBridge.testConnection(this) }
+                              runOnUiThread {
+                                  status.text = if (result.isSuccess) "Local Qwen connected" else "Qwen connection failed"
+                                  addAssistantResult(result.getOrElse { "Connection failed: ${it.message}" })
+                              }
+                          }
+                      } catch (error: Exception) {
+                          endpoint.error = error.message
+                      }
+                  }
+              }
+              dialog.show()
+          }
+
+          '''
+          if "private fun showQwenSettings()" not in s:
+              anchor = "    override fun onDestroy()"
+              if anchor not in s:
+                  raise SystemExit("Cannot find MainActivity lifecycle insertion point")
+              s = s.replace(anchor, settings_method + anchor, 1)
           p.write_text(s)
+          required = [
+              "QwenBridge.askLocalQwen(this, query, qwenHistory.toList())",
+              'button("Qwen setup"',
+              "private fun showQwenSettings()",
+              "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())",
+              "http://127.0.0.1:11434"
+          ]
+          missing = [item for item in required if item not in s]
+          if missing:
+              raise SystemExit("MainActivity overlay missing required integration points: " + repr(missing))
           if "PocketPal" in s or "8080" in s or "apiKey" in s:
               raise SystemExit("Stale PocketPal/API-key references remain in MainActivity")
-          if "http://127.0.0.1:11434" not in s:
-              raise SystemExit("Expected editable 11434 endpoint default missing from MainActivity")
-          if "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())" not in s:
-              raise SystemExit("MainActivity saveSettings call does not match new bridge API")
-          print("Applied idempotent LLM AI Server MainActivity overlay.")
+          print("Applied Qwen setup UI, persistent endpoint settings and local Qwen chat routing.")
           PY
-          grep -nE '11434|LLM AI Server|No API key' "$PROJECT_DIR/app/src/main/java/com/local/needle3/MainActivity.kt"
           grep -q 'DEFAULT_ENDPOINT = "http://127.0.0.1:11434"' "$PROJECT_DIR/app/src/localBridge/java/com/local/needle3/QwenBridge.kt"
 
       - name: Apply verified Kotlin ScrollView property fix
