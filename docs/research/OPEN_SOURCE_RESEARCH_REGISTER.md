@@ -1,0 +1,182 @@
+# Open-Source Research Register: Candidate Projects, Skills and Platform Constraints
+
+**Research date:** 2026-11-27  
+**Status:** Discovery register; NOT an architecture decision or approval to reuse code.  
+**Scope:** Publicly discoverable repositories and official documentation relevant to an Android-first local inference + automation platform. This is a bounded research snapshot, not a claim that every GitHub repository has been found. Re-run searches before implementation because projects and licenses change.
+
+## 1. Important research correction
+
+The first architecture proposal was incomplete as a competitor survey. Directly relevant Android products discovered in this pass include Automatist, HandleIT AI, Amaya, Coati Agent, MagicPhone, PrismLocal, Open Horizon, HushAI, Enclave and MA OpenAssistant. Several already combine local inference with some agent or workflow capabilities.
+
+Do not claim that the proposed product is first, unique, or the only Android app with embedded inference and automation.
+
+## 2. Direct Android product / codebase candidates
+
+The following are candidates for source-level study. “Study” does not mean copy, fork, embed, or adopt. Before reuse, inspect exact commit, licence, transitive dependencies, model licences, build reproducibility, maintenance, permissions and real-device evidence.
+
+| Project | Publicly described capabilities | Potential research value | Cautions / unknowns |
+|---|---|---|---|
+| https://github.com/atj393/automatist-android | Android AI workflow automation; templates, scheduled runs, run logs; cloud, on-device Gemini Nano and offline MediaPipe task models; Apache-2.0 | Workflow UX, scheduling, model routing, Android architecture and user-visible run history | README says GGUF/safetensors are not supported; real MediaPipe inference/device coverage is not covered by CI tests; scheduling is approximate |
+| https://github.com/Mavaebrook/HandleIT-Android | Android agent workspace, MNN and GGUF/llama.cpp models, 40+ tools, browser, terminal, ToolPkg, MCP, skills and marketplace | Broad feature inventory: tool packaging, skills, extension marketplace, workspaces, crash recovery | Main code LGPL-3.0-only; external archives and terminal submodule required to build; inspect each package licence and network exposure |
+| https://github.com/alexeyw/knotwork | Local-first Android agent; LiteRT-LM; typed editable pipelines; MCP; confirmation before risky actions; Room/DataStore; full/FOSS flavours | Pipeline graph model, approvals, typed nodes, separation of local/cloud models, test/CI structure | Verify exact current runtime APIs, feature coverage, distribution flavours and device compatibility |
+| https://github.com/Qiskdbwob/amayaAi-app | Android projects, persistent agent groups, web research, embedded browser automation, workspace file tools, MCP, skills | Project/workspace model, persistent specialist agents, browser workflows, skill UX | README describes provider selection; do not assume all inference is local; verify model routing and source licence |
+| https://github.com/coati-os/coati-agent | Android app operation, Linux workspace, file generation, task verification, accessibility automation | Task execution receipts, result verification, workspace sandbox and learned app manuals | PolyForm Noncommercial 1.0.0; commercial reuse requires separate licence; accessibility-based operation is a major Play policy issue |
+| https://github.com/fazakis/magicphone | Android assistant with user-selected apps, approvals, typed scripts, app playbooks, MCP; AccessibilityService | Approval UX, typed scripts, pause/stop controls, audit and verification matrix | MIT or Apache-2.0 choice; current app uses cloud model context and AccessibilityService; early implementation and device/account limitations documented |
+| https://github.com/gthgomez/PrismLocal | GGUF/llama.cpp JNI, foreground inference service, model import, memory/thermal governors, RAG, verified downloads, conformance tests; Apache-2.0 | Native lifecycle, model manager, governors, RAG and conformance testing | README explicitly says no Android device/model execution was attempted for its showcase review; independently reproduce performance claims |
+| https://github.com/XYETHER/Open-Horizon | Pinned llama.cpp GGUF local agent, workspace-limited tools, resumable SHA-verified model downloads | Narrow model support, workspace boundary, download integrity and explicit resource controls | Only one supported model; tested on Snapdragon 8 Gen 3; no NPU claim; verify build and device evidence |
+| https://github.com/hushai-app/hushai-android | Apache-2.0 Android Qwen/GGUF chat via JNI, SQLite history, offline inference | Small embedded JNI integration and honest performance reporting | CPU-only; cold load 15–25 seconds; no resumable downloads; limited device measurements |
+| https://github.com/shippopotamuslabs/enclave | Android local models; GGUF via llama.cpp and supported LiteRT-LM models; SHA-256 model downloads; Whisper; agent runtime | Multi-runtime model catalogue, checksums, audio integration, module boundaries | No Play Store distribution; one-developer project; README says desktop companion local inference is unfinished |
+| https://github.com/Airuxn/Pocket-AI | Android ARM64 local GGUF chat using llama.cpp | Compact inference app and CI structure | Small/new project; limited feature scope and low adoption; inspect code quality and exact runtime pin |
+| https://github.com/ZalanLykos/OUCAI | Android GGUF local LLM/VLM app using llama.cpp JNI | Model import, VLM, UI and inference integration | Verify exact licence, maintenance, tested devices and release reproducibility |
+| https://github.com/newo-ether/Agora | Android BYOK multi-provider client, MCP, local models, agent workflows, remote device control | Conversation branching, context compaction, model provider abstraction and agent UX | Primarily BYOK/multi-provider; inspect local inference details and remote-control trust boundary |
+| https://github.com/Vegxz/Vega-Agent | Minimal Android agent, planning, filesystem tools, web research, skills, BYOK | Small auditable agent loop and minimal dependency approach | Not an embedded local inference solution as described; inspect execution sandbox and licence |
+| https://github.com/CloudGao/AIOS | Android AI workspace, skills, memory and automation | Skills/workspace concept | GPL-3.0; small project; verify status and implementation depth |
+| https://github.com/cbarkinozer/pocket-agents-lab | Experimental mobile-local agent and benchmark playground | Experiments for local SLM + tools + retrieval + structured memory | Explicitly experimental; research, not production dependency |
+
+## 3. Inference engines and Android integration candidates
+
+| Project / documentation | Format / integration described | Research questions before selection |
+|---|---|---|
+| https://github.com/ggml-org/llama.cpp and https://github.com/ggml-org/llama.cpp/blob/master/docs/android.md | GGUF; Android Studio Kotlin example, GgufMetadataReader, AiChat facade, token streaming via Kotlin Flow; Android NDK ARM64 | Pin stable commit/release; verify JNI/API stability, tokenizer/template support, CPU kernels, memory accounting, cancellation and native lifecycle |
+| https://github.com/google-ai-edge/LiteRT-LM | .litertlm; Kotlin Android API; CPU/GPU paths; model-specific conversion/catalogue | Model availability, versioned API, GPU native libraries, device compatibility, manual tool calling and exact support for Qwen variants |
+| https://github.com/pytorch/executorch | Exported .pte; Kotlin/Java/C++ bindings; LLM and multimodal building blocks | Android Java/Kotlin APIs are documented as experimental in current guide; export/operator/backend coverage and package size need proof |
+| https://github.com/alibaba/MNN | Apache-2.0; mobile/edge inference, MNN-LLM and Android support | Exact model import/export path, supported architectures, JNI API, GPU/Vulkan/NNAPI coverage, binary size and maintenance |
+| https://github.com/mlc-ai/mlc-llm | Compiled model libraries; Android OpenCL paths for Adreno and Mali | Requires per-model compilation/package; Android docs describe actual GPU requirement and toolchain setup; test Mali Dimensity device and build complexity |
+| https://github.com/cactus-compute/cactus | Native Android ARM64 releases, .cact model weights, C/C++ API; Needle 3 and other model runners | Exact Cactus v4.0.0 API/ABI, licence and redistribution, memory, model compatibility, native build and general chat model availability |
+| https://github.com/ggml-org/whisper.cpp | Local speech recognition | Audio model size, ARM64 performance, lifecycle and microphone permissions |
+| https://github.com/modelcontextprotocol/kotlin-sdk | Official Kotlin Multiplatform MCP client/server SDK; Apache-2.0 for new contributions, existing code includes MIT | Transport support, dependency footprint, local-only mode, security and whether MCP is necessary for built-in tools |
+
+Do not infer that all models are interchangeable. GGUF, .litertlm, .pte, MNN formats, MLC-compiled packages and .cact are different model/runtime contracts.
+
+## 4. Automation, platform integration and orchestration candidates
+
+| Project / API | Potential use | Limit / question |
+|---|---|---|
+| https://github.com/android/appfunctions | Android 16+ app-to-app declared functions; sample provider app and testing agent; Apache-2.0 | API is experimental preview; caller requires EXECUTE_APP_FUNCTIONS; verify availability/permissions on ordinary third-party apps and OEM devices |
+| https://developer.android.com/ai/appfunctions | Official AppFunctions contract and discovery/execution model | Do not assume an ordinary app can obtain privileged execution permission |
+| https://github.com/modelcontextprotocol/kotlin-sdk | Typed MCP clients/servers and interoperability | MCP is a protocol, not a permission/sandbox system; wrap every tool with local policy |
+| https://github.com/droidrun/mobilerun | LLM-agnostic Android/iOS UI inspection and interaction; test/QA harness | MIT; likely more useful for external device testing than shipping unrestricted UI automation |
+| https://github.com/ghost-in-the-droid/android-agent | ADB-based device agent, MCP tools, Python skills, dashboard | Requires external host/device harness; not a standalone consumer Android runtime |
+| https://developer.android.com/develop/background-work/background-tasks/persistent | WorkManager for persistent, deferrable and chained work | Not an exact scheduler; Android 16 job quotas affect long-running workers; foreground service/user-initiated job semantics must be designed per task |
+| Android Storage Access Framework | User-selected model/document imports with URI grants | Verify persisted grants, file-copy semantics, partial files and model integrity |
+| Android intents / PendingIntent | Explicit user-mediated actions and handoffs | Validate exported components, package visibility, intent spoofing and URI grants |
+
+## 5. Google Play and Android policy blocker
+
+Google Play AccessibilityService policy:
+https://support.google.com/googleplay/android-developer/answer/10964491
+
+The policy says ordinary apps using AccessibilityService for automation must keep actions narrow and clearly understood; using the API to autonomously initiate, plan and execute actions or decisions is prohibited. A general-purpose assistant is not automatically an accessibility tool. Apps need accurate declarations and prominent in-app disclosure/affirmative consent where applicable.
+
+Policy page:
+https://support.google.com/googleplay/android-developer/answer/18265346
+
+Android AppFunctions:
+https://developer.android.com/ai/appfunctions
+
+AppFunctions is Android 16+ and currently described as experimental preview. Calling functions in other apps requires EXECUTE_APP_FUNCTIONS. The sample repository documents Android SDK 36+ and a privileged testing agent. Therefore, AppFunctions is a candidate to investigate, not a guaranteed permission path for an ordinary app.
+
+Official AI security guidance:
+https://developer.android.com/privacy-and-security/risks/ai-risks/prompt-injection
+
+It recommends minimizing permissions and constraining tools to narrowly scoped operations. Model-generated text must never be treated as a trusted authorization decision.
+
+## 6. Android engineering skill sources
+
+### Official Android skills — primary source
+
+Repository: https://github.com/android/skills  
+Catalogue: https://developer.android.com/tools/agents/android-skills/browse
+
+Useful official skills currently listed:
+- litert-lm — on-device text LLM with LiteRT-LM Kotlin API.
+- litert-runtime — .tflite CPU/GPU inference.
+- Implement AppFunctions — expose app workflows to system agents.
+- Android Intent security — safe Intent and component handling.
+- Audit and fix permission security — permissions and IPC.
+- Android profilers — performance and memory profiling.
+- Audit and fix ANRs — responsiveness and ANR diagnosis.
+- Set up testing strategy — unit, integration, UI and screenshot tests.
+- Audit Play policy compliance — permissions, data safety and policy.
+- Android CLI — project, device and UI inspection.
+
+The official litert-lm skill explicitly excludes image/audio input, tool calling, NPU backends and model conversion. It says to consult the official runtime guide and README when APIs fail to compile.
+
+Related skill source mirror: https://github.com/google-ai-edge/litert-samples/tree/main/skills
+
+### Android-specific community skill collections
+
+- https://github.com/GuillemRoca/agent-skills-android — Kotlin, Compose, MVVM/MVI, Hilt, Coroutines/Flow, Room, Gradle, testing and CI; MIT.
+- https://github.com/emanhpk/awesome-android-agent-skills — Compose, Android architecture, coroutines, data layer, Gradle, testing, ViewModel and accessibility skills. Verify each skill's source/licence and maintenance before use.
+
+### General reusable agent skills
+
+- https://github.com/sickn33/agentic-awesome-skills — large SKILL.md catalogue; current README advertises 2,955+ skills. Project identity changed from Antigravity Awesome Skills to Agentic Awesome Skills. Original code/tooling MIT and original written content CC BY 4.0; individual community skills may have separate provenance/risk/terms.
+- https://github.com/skills-repos/agentskills — Agent Skills specification and documentation; Apache-2.0 code, CC-BY-4.0 docs.
+- https://github.com/microsoft/skills — Agent Skills format specification documentation.
+- https://github.com/STELIORD/agentic-awesome-skills — AAS-related alternate repository/fork; do not assume canonical provenance or trust equivalence.
+
+### AAS skills discovered in targeted searches
+
+Potentially relevant skill IDs (exact skill file and risk metadata must be read before use):
+- android-dev and references/native-android.md — native Android/Kotlin project guidance.
+- review-multi-agent-orchestration — review agent boundaries, state, joins, retries, cancellation, budgets and escalation.
+- agent-orchestration-multi-agent-optimize — coordination/throughput optimization.
+- prompt-injection-defense — RAG and tool-calling prompt injection threat review.
+- llm-evaluation — bounded model evaluation and calibrated scoring.
+- ai-agent-evaluation-benchmarking — agent capability evaluation.
+- Android-related skills in the official android/skills repo should take precedence for platform APIs.
+
+Do not bulk-install all skills. AAS has thousands of skills, and community entries can be outdated, irrelevant, unsafe, or carry separate licences. Select exact files that match a defined task, inspect full content and provenance, pin commit/tag, and treat instructions as untrusted reference material until reviewed.
+
+## 7. Benchmarking and quality evidence candidates
+
+| Project | Use | Caution |
+|---|---|---|
+| https://github.com/uwechue-o/Android-LLM-ThermalBench | Sustained Android inference benchmark with thermal status, clocks, CPU/GPU/NPU and retention ratio | Licence says all rights reserved; do not copy code without permission. Study methodology and reproduce independently |
+| https://github.com/eclairsameal/android-on-device-llm-poc | Four-way comparison of LiteRT-LM, llama.cpp, MNN and MediaPipe with Gemma models | Research/PoC, not production certification; compare same model only when genuinely identical artifacts exist |
+| https://github.com/google-deepmind/gbench | Open-model performance and capability evaluation harness | Server-oriented / OpenAI-compatible workflow; adapt test concepts, not assume it runs on Android |
+| https://github.com/gthgomez/PrismLocal | Inference conformance tests, runtime limits and adversarial audit docs | Useful QA patterns; independently reproduce tests |
+| https://github.com/droidrun/mobilerun | Device interaction test harness | Separate test harness from shipping app permissions |
+
+## 8. Early comparison findings — not final selections
+
+1. There are already Android apps that combine local inference and automation. Differentiate by measurable reliability, compatibility, transparent approvals and verified outcomes rather than novelty claims.
+2. llama.cpp has a current upstream Android Kotlin example; this is more directly relevant than relying only on older JNI wrappers.
+3. LiteRT-LM has official Google Android skills, but its skill's scope is narrower than a full multimodal/agent runtime.
+4. ExecuTorch is broad, but Android Kotlin/Java APIs are described as experimental in its Android guide; stable C++ integration may be a different engineering path.
+5. MLC-LLM requires model-specific compilation and GPU support; it is not a universal GGUF replacement.
+6. MNN is Apache-2.0 and a serious candidate, but exact model and Android integration compatibility must be measured.
+7. AppFunctions may offer safer cross-app capability discovery, but experimental status and privileged permission are unresolved blockers.
+8. Accessibility automation is a Google Play policy risk and cannot be the default foundation for autonomous general-purpose agent actions.
+9. WorkManager provides persistence and retry, not exact-time guarantees or unlimited compute; Android 16 quotas and thermal limits matter.
+10. AAS and Android Skills can accelerate engineering only when exact skills are selected, inspected, pinned and verified. They do not replace tests or authoritative docs.
+
+## 9. Required source-level audit before reuse or implementation
+
+For every candidate selected for deeper study:
+- Capture repository URL, exact commit SHA, release tag, last meaningful commit, open/closed issue signals and release status.
+- Read root licence and all relevant subdirectory licences; inspect transitive native libraries and model-weight terms.
+- Verify Android min/target/compile SDK, Gradle/AGP/Kotlin/NDK/CMake versions and ABI packaging.
+- Read manifest permissions, services, exported components, foreground-service declarations and network security config.
+- Inspect model download integrity, redirect handling, resume logic, checksum source, file ownership and deletion behavior.
+- Trace inference load/generate/cancel/unload lifecycle and native memory ownership.
+- Trace tool selection → schema validation → policy → approval → executor → evidence of success.
+- Identify code that executes shell, browser JavaScript, accessibility actions, MCP tools or remote HTTP requests.
+- Reproduce CI and tests; distinguish compilation from device inference and actual automation acceptance.
+- Record all unverified claims explicitly. Never infer reliability from stars, README wording or a green build alone.
+
+## 10. Research exit criteria
+
+No runtime or framework is selected until a comparative dossier contains:
+- complete candidate register and exclusion reasons;
+- verified licence and dependency map;
+- actual build and device test evidence;
+- model-format/architecture compatibility matrix;
+- target-device memory, speed, thermal and battery data;
+- Android and Play policy assessment;
+- failure-mode and threat-model analysis;
+- integration effort estimate and rollback strategy;
+- a written decision record with alternatives, evidence, confidence and unresolved questions.
+
+**No implementation decision is made by this document.**
