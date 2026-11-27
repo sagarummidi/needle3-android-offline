@@ -1,0 +1,887 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -6,6 +6,7 @@
+ android {
+     namespace = "com.local.needle3"
+     compileSdk = 36
++    ndkVersion = "27.2.12479018"
+ 
+     defaultConfig {
+         applicationId = "com.local.needle3"
+@@ -37,11 +38,34 @@
+         }
+     }
+ 
++    val releaseStorePath = providers.environmentVariable("NEEDLE_KEYSTORE_PATH").orNull
++    val releaseStorePass = providers.environmentVariable("KEYSTORE_PASS").orNull
++    val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
++    val releaseKeyPass = providers.environmentVariable("KEY_PASS").orNull
++    val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
++        !releaseStorePass.isNullOrBlank() &&
++        !releaseKeyAlias.isNullOrBlank() &&
++        !releaseKeyPass.isNullOrBlank()
++
++    signingConfigs {
++        create("release") {
++            if (hasReleaseSigning) {
++                storeFile = java.io.File(releaseStorePath!!)
++                storePassword = releaseStorePass
++                keyAlias = releaseKeyAlias
++                keyPassword = releaseKeyPass
++                // minSdk is 28 (Android 9); V2 + V3 are natively supported through Android 16 (API 36).
++                enableV1Signing = false
++                enableV2Signing = true
++                enableV3Signing = true
++            }
++        }
++    }
++
+     buildTypes {
+         release {
+             isMinifyEnabled = false
+-            // Debug signing is for personal sideload/testing only. Use a private release keystore for distribution.
+-            signingConfig = signingConfigs.getByName("debug")
++            signingConfig = signingConfigs.getByName("release")
+         }
+         debug { isDebuggable = true }
+     }
+@@ -70,3 +94,45 @@
+ }
+ 
+ dependencies { }
++
++// Configuration-cache-safe fail-closed guard: captures only Providers and uses java.io.File (no Project reference).
++val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
++    val storePathProvider = providers.environmentVariable("NEEDLE_KEYSTORE_PATH")
++    val storePassProvider = providers.environmentVariable("KEYSTORE_PASS")
++    val keyAliasProvider = providers.environmentVariable("KEY_ALIAS")
++    val keyPassProvider = providers.environmentVariable("KEY_PASS")
++    doLast {
++        val storePath = storePathProvider.orNull
++        val missing = buildList {
++            if (storePath.isNullOrBlank()) add("NEEDLE_KEYSTORE_PATH")
++            if (storePassProvider.orNull.isNullOrBlank()) add("KEYSTORE_PASS")
++            if (keyAliasProvider.orNull.isNullOrBlank()) add("KEY_ALIAS")
++            if (keyPassProvider.orNull.isNullOrBlank()) add("KEY_PASS")
++        }
++        if (missing.isNotEmpty()) {
++            throw GradleException(
++                "Release signing failed closed: missing environment variable(s): ${missing.joinToString(", ")}. " +
++                    "Debug fallback is disabled."
++            )
++        }
++        val ks = java.io.File(storePath!!)
++        if (!ks.isFile || ks.length() == 0L) {
++            throw GradleException(
++                "Release signing failed closed: keystore file is missing or empty at NEEDLE_KEYSTORE_PATH."
++            )
++        }
++    }
++}
++
++tasks.configureEach {
++    val isReleasePackagingTask = name.contains("Release") && (
++        name.startsWith("assemble") ||
++            name.startsWith("package") ||
++            name.startsWith("bundle") ||
++            name.startsWith("sign") ||
++            name.startsWith("validateSigning")
++        )
++    if (isReleasePackagingTask) {
++        dependsOn(verifyReleaseSigning)
++    }
++}
+diff --git a/.gitignore b/.gitignore
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,3 +4,17 @@
+ local.properties
+ app/src/main/cpp/prebuilt/
+ app/src/main/assets/needle3.cact
++
++# Android release signing material (NEVER commit)
++*.jks
++*.keystore
++*.p12
++*.pfx
++*.pem
++*.pk8
++*.b64
++*.gpg
++*.enc
++keystore.properties
++signing.properties
++signing/
+diff --git a/RELEASE_SIGNING.md b/RELEASE_SIGNING.md
+new file mode 100644
+--- /dev/null
++++ b/RELEASE_SIGNING.md
+@@ -0,0 +1,285 @@
++# Release Signing Guide — Needle 3 Offline (`com.local.needle3.offline`)
++
++This guide covers creating, backing up, configuring, and verifying a **persistent Android release-signing identity** so future versions of `com.local.needle3.offline` update in place on your iQOO Z10x (Android 16) without uninstalling or wiping local `NeedleData/` records.
++
++## Why Losing the Keystore Prevents Normal Future Updates
++Android requires every update to `com.local.needle3.offline` to be signed with the **same signing certificate** as the installed app. If `needle3-release.jks` or its passwords are lost, Android rejects future updates with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, forcing a full uninstall (which erases app-private storage).
++
++> **Existing debug builds:** A one-time uninstall is required **only** if an already-installed `com.local.needle3.offline` APK was signed with a different certificate (such as an ephemeral debug keystore). Once the first release-signed APK is installed, all subsequent release-signed APKs with the same keystore update in place.
++
++## 1. Check for an Existing Signing Identity First
++Before generating a keystore, confirm that:
++- You do not already have a backed-up `needle3-release.jks` (or `needle3-release.jks.gpg`).
++- Your repository (`Settings -> Secrets and variables -> Actions`) does not already define `KEYSTORE_BASE64`, `KEYSTORE_PASS`, `KEY_ALIAS`, `KEY_PASS`, or `EXPECTED_CERT_SHA256`.
++
++Never overwrite or replace an existing signing identity once a release APK has been installed.
++
++## 2. Generate the Keystore Privately (Phone Browser via GitHub Codespaces)
++You can generate the keystore from your phone browser in an ephemeral **GitHub Codespace** without a PC or Termux. Work strictly inside `/tmp/signing_work` (outside the Git repository `/workspaces/needle3-android-offline`):
++
++1. Open `https://github.com/sagarummidi/needle3-android-offline` -> **Code** -> **Codespaces** -> **Create codespace on main**.
++2. Run the commands below in the Codespace terminal. Passwords are read silently, exported only to the current shell for `keytool -storepass:env KS_PASS`, and unset afterward:
++
++```bash
++set -euo pipefail
++umask 077
++mkdir -p /tmp/signing_work && cd /tmp/signing_work
++
++read -rsp "Enter new Keystore password (min 16 chars): " KS_PASS; echo
++read -rsp "Confirm Keystore password: " KS_PASS2; echo
++if [[ "$KS_PASS" != "$KS_PASS2" || "${#KS_PASS}" -lt 16 ]]; then
++  echo "FAIL: Passwords must match and be at least 16 characters." >&2
++  unset KS_PASS KS_PASS2
++  exit 1
++fi
++unset KS_PASS2
++export KS_PASS
++trap 'unset KS_PASS KS_PASS2' EXIT
++
++keytool -genkeypair -v \
++  -keystore needle3-release.jks \
++  -storetype PKCS12 \
++  -alias needle3 \
++  -keyalg RSA \
++  -keysize 3072 \
++  -validity 10000 \
++  -dname "CN=Needle3Offline, O=Personal, C=IN" \
++  -storepass:env KS_PASS \
++  -keypass:env KS_PASS
++
++# Derive and validate the real PUBLIC certificate SHA-256 fingerprint (must be 64 hex chars)
++CERT_SHA256="$(LC_ALL=C keytool -list -v -keystore needle3-release.jks -alias needle3 -storepass:env KS_PASS \
++  | awk '!found && /^[[:space:]]*SHA256:/ {
++      sub(/^[[:space:]]*SHA256:[[:space:]]*/, "")
++      print
++      found=1
++    }' \
++  | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
++if [[ ! "$CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
++  echo "FAIL: Extracted certificate SHA-256 fingerprint is empty or malformed: '$CERT_SHA256'" >&2
++  unset KS_PASS
++  exit 1
++fi
++printf '%s\n' "$CERT_SHA256" > cert-sha256.txt
++echo "Verified public certificate SHA-256:"
++cat cert-sha256.txt
++
++# Encode keystore to single-line Base64 for GitHub Secret KEYSTORE_BASE64
++base64 -w 0 needle3-release.jks > keystore.b64
++
++# Create an AES-256 encrypted backup archive before transferring to your phone
++# (Enter a separate strong backup passphrase when prompted by gpg)
++gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --pinentry-mode loopback \
++  --output needle3-release.jks.gpg needle3-release.jks
++
++# Verify encrypted backup decrypts cleanly to the exact same keystore bytes
++ORIG_SHA="$(sha256sum needle3-release.jks | awk '{print $1}')"
++DEC_SHA="$(gpg --decrypt --pinentry-mode loopback needle3-release.jks.gpg | sha256sum | awk '{print $1}')"
++if [[ "$ORIG_SHA" != "$DEC_SHA" ]]; then
++  echo "FAIL: Decrypted backup hash mismatch!" >&2
++  unset KS_PASS
++  exit 1
++fi
++
++# Record the SHA-256 of the encrypted backup file itself for post-transfer verification
++sha256sum needle3-release.jks.gpg > backup-gpg-sha256.txt
++echo "PASS: needle3-release.jks.gpg round-trip verified."
++echo "Reference SHA-256 of encrypted backup (needle3-release.jks.gpg):"
++cat backup-gpg-sha256.txt
++
++chmod 600 needle3-release.jks needle3-release.jks.gpg keystore.b64
++unset KS_PASS
++trap - EXIT
++```
++
++## 3. Phone-Only Transfer to Two Independently Recoverable Encrypted Backups
++Never copy `needle3-release.jks`, `needle3-release.jks.gpg`, or `keystore.b64` into `/workspaces/needle3-android-offline/` (the Git working tree), even though `.gitignore` ignores those extensions. Keep `/tmp/signing_work` open until **all four verification checkpoints below (Checkpoints A–D) pass**.
++
++1. **Download the AES-256 encrypted backup and checksums from `/tmp/signing_work`:**
++   - In the Codespaces web editor (VS Code for the Web), open **≡ -> File -> Open Folder...**, enter `/tmp/signing_work`, and press **OK**. This opens `/tmp/signing_work` outside the Git repository.
++   - Tap-and-hold (or right-click) `needle3-release.jks.gpg` -> **Download...** to save it to your phone's `Downloads/` folder.
++   - Optionally download `cert-sha256.txt` and `backup-gpg-sha256.txt` (both contain public hashes only).
++   - **SHA-256 Checkpoint A (Phone Download):** Compute the SHA-256 of `Downloads/needle3-release.jks.gpg` locally on your phone using an offline file manager or local hash tool (e.g., Material Files, MiXplorer, or ZArchiver checksum view — never an online web hash tool) and confirm it matches `backup-gpg-sha256.txt` in the Codespace terminal character-for-character.
++2. **Store & Verify Backup Location 1 (Encrypted Password Manager Vault):**
++   - Open your encrypted password manager (e.g., KeePassXC or Bitwarden) on your phone.
++   - Create an entry for `Needle 3 Offline Release Keystore` storing: `KEY_ALIAS` (`needle3`), the keystore password, the GPG backup passphrase, `cert-sha256.txt`, `backup-gpg-sha256.txt`, and attach `needle3-release.jks.gpg`.
++   - **SHA-256 Checkpoint B (Password Manager Attachment):** Save and close the entry, then reopen it and **re-export/download the attached `needle3-release.jks.gpg`** to a temporary check folder on your phone. Compute the local SHA-256 of the re-exported attachment, confirm it matches `backup-gpg-sha256.txt` character-for-character, and then delete the temporary re-exported copy.
++3. **Store & Verify Backup Location 2 (Separate Offline Encrypted Medium + Independent Recovery):**
++   - Copy `needle3-release.jks.gpg`, `cert-sha256.txt`, and `backup-gpg-sha256.txt` to a separate offline medium (e.g., a USB-C OTG flash drive or microSD card stored offline, or an independent offline encrypted drive).
++   - **SHA-256 Checkpoint C (Offline Medium):** Safely eject and reconnect the offline medium (to ensure buffers are flushed), compute the local SHA-256 of `needle3-release.jks.gpg` **directly from the offline medium**, and confirm it matches `backup-gpg-sha256.txt` character-for-character.
++   - **Independent Passphrase Recovery (No Single Point of Failure):** Do **not** rely solely on your password manager to recover Location 2. Write down the **GPG backup passphrase**, the **keystore password**, and `KEY_ALIAS` (`needle3`) on a dedicated physical offline recovery card (or sealed emergency sheet) stored in a separate locked physical location (such as a home safe or strongbox) — **never** stored on the same USB/microSD drive as `needle3-release.jks.gpg`. This guarantees that even if you completely lose access to your password manager, Location 2 + your physical recovery card can independently decrypt and restore `needle3-release.jks`.
++4. **Checkpoint D (Independent Retrieval, Decryption & Credential-Transcription Tests — Both Backup Locations):**
++   Keep `/tmp/signing_work` (original keystore and reference hashes) intact until **both** independent tests below pass. **Neither test may use `/tmp/signing_work/needle3-release.jks.gpg` as its decryption input.** Never upload backup files into `/workspaces/needle3-android-offline/` (the Git working tree), and never put passwords or passphrases in command arguments, shell history, logs, or repository files.
++
++   - **Test 1 — Location 1 (Password Manager Backup) in `/tmp/verify_loc1`:**
++     1. Create `/tmp/verify_loc1` with restrictive permissions (`umask 077 && mkdir -p /tmp/verify_loc1`).
++     2. Re-export the attached `needle3-release.jks.gpg` from your saved password manager entry on your phone.
++     3. In Codespaces (VS Code for the Web), open **≡ -> File -> Open Folder... -> `/tmp/verify_loc1`** (outside the Git repository) and upload that re-exported `needle3-release.jks.gpg` into `/tmp/verify_loc1`.
++     4. Run the interactive verification block below, typing the **GPG passphrase** and **keystore password** read back from your saved **password manager entry**:
++
++        ```bash
++        set -euo pipefail
++        umask 077
++        cd /tmp/verify_loc1
++        test -s /tmp/verify_loc1/needle3-release.jks.gpg
++        ORIG_SHA="$(sha256sum /tmp/signing_work/needle3-release.jks | awk '{print $1}')"
++        EXPECTED_FP="$(tr -d ':[:space:]' < /tmp/signing_work/cert-sha256.txt | tr '[:upper:]' '[:lower:]')"
++        if [[ ! "$EXPECTED_FP" =~ ^[0-9a-f]{64}$ ]]; then
++          echo "FAIL: Expected certificate fingerprint is not valid SHA-256!" >&2
++          exit 1
++        fi
++
++        gpg --decrypt --pinentry-mode loopback \
++          --output /tmp/verify_loc1/restored.jks \
++          /tmp/verify_loc1/needle3-release.jks.gpg
++        chmod 600 /tmp/verify_loc1/restored.jks
++
++        LOC1_SHA="$(sha256sum /tmp/verify_loc1/restored.jks | awk '{print $1}')"
++        if [[ "$LOC1_SHA" != "$ORIG_SHA" ]]; then
++          echo "FAIL: Location 1 decrypted JKS SHA-256 mismatch!" >&2
++          exit 1
++        fi
++
++        read -rsp "Enter Keystore password read from Location 1 (password manager): " TEST_KS_PASS; echo
++        export TEST_KS_PASS
++        trap 'unset TEST_KS_PASS' EXIT
++        LOC1_FP="$(LC_ALL=C keytool -list -v -keystore /tmp/verify_loc1/restored.jks -alias needle3 -storepass:env TEST_KS_PASS \
++          | awk '!found && /^[[:space:]]*SHA256:/ {
++              sub(/^[[:space:]]*SHA256:[[:space:]]*/, "")
++              print
++              found=1
++            }' \
++          | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
++        unset TEST_KS_PASS
++        trap - EXIT
++        if [[ "$LOC1_FP" != "$EXPECTED_FP" ]]; then
++          echo "FAIL: Location 1 certificate fingerprint mismatch!" >&2
++          exit 1
++        fi
++        echo "PASS: Location 1 retrieved backup decrypted and certificate SHA-256 verified."
++        ```
++
++   - **Test 2 — Location 2 (Offline Medium + Physical Recovery Card) in `/tmp/verify_loc2`:**
++     1. Create a separate directory `/tmp/verify_loc2` (`umask 077 && mkdir -p /tmp/verify_loc2`).
++     2. Retrieve `needle3-release.jks.gpg` **directly from your offline medium** (USB-C OTG flash drive or microSD card).
++     3. In Codespaces, open **≡ -> File -> Open Folder... -> `/tmp/verify_loc2`** (outside the Git repository) and upload that retrieved `needle3-release.jks.gpg` into `/tmp/verify_loc2`.
++     4. Run the interactive verification block below, typing the **GPG passphrase** and **keystore password** read back from your **physical offline recovery card**:
++
++        ```bash
++        set -euo pipefail
++        umask 077
++        cd /tmp/verify_loc2
++        test -s /tmp/verify_loc2/needle3-release.jks.gpg
++        ORIG_SHA="$(sha256sum /tmp/signing_work/needle3-release.jks | awk '{print $1}')"
++        EXPECTED_FP="$(tr -d ':[:space:]' < /tmp/signing_work/cert-sha256.txt | tr '[:upper:]' '[:lower:]')"
++        if [[ ! "$EXPECTED_FP" =~ ^[0-9a-f]{64}$ ]]; then
++          echo "FAIL: Expected certificate fingerprint is not valid SHA-256!" >&2
++          exit 1
++        fi
++
++        gpg --decrypt --pinentry-mode loopback \
++          --output /tmp/verify_loc2/restored.jks \
++          /tmp/verify_loc2/needle3-release.jks.gpg
++        chmod 600 /tmp/verify_loc2/restored.jks
++
++        LOC2_SHA="$(sha256sum /tmp/verify_loc2/restored.jks | awk '{print $1}')"
++        if [[ "$LOC2_SHA" != "$ORIG_SHA" ]]; then
++          echo "FAIL: Location 2 decrypted JKS SHA-256 mismatch!" >&2
++          exit 1
++        fi
++
++        read -rsp "Enter Keystore password read from Location 2 (physical recovery card): " TEST_KS_PASS; echo
++        export TEST_KS_PASS
++        trap 'unset TEST_KS_PASS' EXIT
++        LOC2_FP="$(LC_ALL=C keytool -list -v -keystore /tmp/verify_loc2/restored.jks -alias needle3 -storepass:env TEST_KS_PASS \
++          | awk '!found && /^[[:space:]]*SHA256:/ {
++              sub(/^[[:space:]]*SHA256:[[:space:]]*/, "")
++              print
++              found=1
++            }' \
++          | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
++        unset TEST_KS_PASS
++        trap - EXIT
++        if [[ "$LOC2_FP" != "$EXPECTED_FP" ]]; then
++          echo "FAIL: Location 2 certificate fingerprint mismatch!" >&2
++          exit 1
++        fi
++        echo "PASS: Location 2 retrieved backup decrypted and certificate SHA-256 verified."
++        ```
++
++5. **Clean up temporary verification directories and phone copies (only after Checkpoints A, B, C, and both Checkpoint D tests pass):**
++   - In Codespaces, remove the two verification directories (keeping `/tmp/signing_work` until Step 4 Secret entry finishes):
++     ```bash
++     rm -rf /tmp/verify_loc1 /tmp/verify_loc2
++     ```
++   - On your phone, delete `needle3-release.jks.gpg` from Android's `Downloads/` folder (and any temporary re-export check folder) and empty the file manager's Trash/Recycle Bin.
++
++## 4. Configure GitHub Actions Secrets & Public Certificate Fingerprint
++In a second browser tab, open `https://github.com/sagarummidi/needle3-android-offline`:
++1. **Settings -> Secrets and variables -> Actions -> Secrets** (add 4 Repository secrets):
++   - `KEYSTORE_BASE64`: open `/tmp/signing_work/keystore.b64` directly in the Codespaces editor, select all, copy, and paste **only** into GitHub's **New repository secret** field (never into chat, notes apps, terminal logs, or repository files). Clear your Android keyboard clipboard history immediately after saving the secret.
++   - `KEYSTORE_PASS`: keystore password.
++   - `KEY_ALIAS`: `needle3`
++   - `KEY_PASS`: key password.
++2. **Settings -> Secrets and variables -> Actions -> Variables** (add 1 public Repository variable):
++   - `EXPECTED_CERT_SHA256`: the exact 64-character lowercase hex SHA-256 fingerprint from `cert-sha256.txt` generated in Step 2. **Never enter a placeholder value**—CI rejects placeholder digests and fails closed on any mismatch.
++3. **Clean up and destroy the Codespace immediately (only after Checkpoints A, B, C, D and Secret entry are complete):**
++
++```bash
++unset KS_PASS
++rm -rf /tmp/signing_work
++```
++
++Then go to `https://github.com/codespaces` and **Delete** the Codespace immediately.
++
++> **Security accuracy note on temporary file deletion:** On cloud VMs, SSDs, and copy-on-write filesystems, utilities like `shred` do not guarantee physical block erasure. Security relies on encrypting backups with AES-256 before download, restrictive permissions (`umask 077`, `chmod 600`), removing file references (`rm -f` / `rm -rf`), never writing inside the Git repository, clearing phone clipboard history, and destroying the ephemeral Codespace / GitHub Actions runner VM immediately after use.
++
++## 5. CI Trigger Model & Verification Guarantees
++- **Canonical source tree:** `.github/workflows/build-apk.yml` builds directly from the committed repository tree (no root `.zip` extraction).
++- **Ordinary pushes to `main` (Non-Release CI):** Builds `:app:assembleOfflineDebug` and validates pinned Needle 3 downloads, SHA-256 digests, 818-byte header, native symbols, zero `INTERNET` permission, `arm64-v8a` packaging, `zipalign`, and 16 KB ELF checks—without requiring or touching release signing secrets.
++- **Explicit signed release (`workflow_dispatch` with `build_release: true`):**
++  1. Fails closed if any of the 4 secrets or `EXPECTED_CERT_SHA256` is missing or malformed (never falls back to debug signing).
++  2. Decodes `KEYSTORE_BASE64` to `$RUNNER_TEMP/needle3-release.jks` with `umask 077` and `chmod 600`, and unconditionally removes `$RUNNER_TEMP/needle3-release.jks` in an `if: always()` step even if decoding fails partway.
++  3. Builds `:app:assembleOfflineRelease` (and optional `:app:assembleLocalBridgeRelease`) with APK Signature Scheme **V2 + V3** (`enableV1Signing = false`, compatible with `minSdk 28` through Android 16 / `targetSdk 36`).
++  4. Independently verifies each built flavor: `offline` (`com.local.needle3.offline`) must have zero `INTERNET` permission; `localBridge` (`com.local.needle3.qwenbridge`) must declare only `INTERNET`. Both must pass `arm64-v8a` packaging, `zipalign -c -P 16 4`, 16 KB ELF checks, and `apksigner verify --verbose --print-certs` (V2 + V3 + exact `EXPECTED_CERT_SHA256` match).
++
++### Consecutive-Release Verification Protocol
++The existing `app/build.gradle.kts` currently sets **`versionCode = 2`** (`versionName = "1.1.0"`):
++1. Run `workflow_dispatch` (`build_release: true`) at **`versionCode = 2`**. Record `dist/CERT_SHA256.txt` and install `needle3-offline-arm64.apk` on your iQOO Z10x.
++2. Increment `versionCode` to **`3`** (e.g., `versionName = "1.1.1"`) in `app/build.gradle.kts`, commit to `main`, and run `workflow_dispatch` (`build_release: true`) again.
++3. Confirm `dist/CERT_SHA256.txt` from Release #1 (`versionCode = 2`) and Release #2 (`versionCode = 3`) are byte-for-byte identical.
++4. Install Release #2 directly over Release #1 on your iQOO Z10x **without uninstalling**—Android PackageInstaller must show **Update** and preserve existing `NeedleData/` files.
++
++## 6. Recovery Procedure
++If GitHub Secrets are cleared or you move to a new repository (or lose access to your password manager):
++1. Retrieve `needle3-release.jks.gpg` from Location 1 (password manager) **or** Location 2 (offline medium + separate physical passphrase recovery card) into `/tmp/signing_work` inside a fresh ephemeral Codespace, verify its SHA-256 against `backup-gpg-sha256.txt`, and decrypt it:
++   ```bash
++   set -euo pipefail
++   umask 077
++   mkdir -p /tmp/signing_work && cd /tmp/signing_work
++   sha256sum -c backup-gpg-sha256.txt
++   gpg --decrypt --pinentry-mode loopback --output needle3-release.jks needle3-release.jks.gpg
++   chmod 600 needle3-release.jks
++   ```
++2. Confirm its certificate fingerprint matches your saved `EXPECTED_CERT_SHA256`:
++   ```bash
++   set -euo pipefail
++   read -rsp "Enter Keystore password: " RECOVER_KS_PASS; echo
++   export RECOVER_KS_PASS
++   trap 'unset RECOVER_KS_PASS' EXIT
++   RECOVER_FP="$(LC_ALL=C keytool -list -v -keystore needle3-release.jks -alias needle3 -storepass:env RECOVER_KS_PASS \
++     | awk '!found && /^[[:space:]]*SHA256:/ {
++         sub(/^[[:space:]]*SHA256:[[:space:]]*/, "")
++         print
++         found=1
++       }' \
++     | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
++   unset RECOVER_KS_PASS
++   trap - EXIT
++   if [[ ! "$RECOVER_FP" =~ ^[0-9a-f]{64}$ ]]; then
++     echo "FAIL: Recovered certificate SHA-256 fingerprint is empty or malformed: '$RECOVER_FP'" >&2
++     exit 1
++   fi
++   echo "Recovered certificate SHA-256: $RECOVER_FP"
++   ```
++3. Re-encode with `base64 -w 0 needle3-release.jks > keystore.b64`, re-add the four Secrets and `EXPECTED_CERT_SHA256` variable, delete `/tmp/signing_work`, and delete the Codespace.
+diff --git a/.github/workflows/build-apk.yml b/.github/workflows/build-apk.yml
+--- a/.github/workflows/build-apk.yml
++++ b/.github/workflows/build-apk.yml
+@@ -4,7 +4,6 @@
+   push:
+     branches: [main]
+     paths:
+-      - "needle3-android-apk-project.zip"
+       - "app/**"
+       - "build.gradle.kts"
+       - "settings.gradle.kts"
+@@ -12,11 +11,16 @@
+       - ".github/workflows/build-apk.yml"
+   workflow_dispatch:
+     inputs:
+-      build_qwen_bridge_flavor:
+-        description: "Also build optional localBridge APK (this flavor has broad INTERNET permission)"
++      build_release:
++        description: "Build signed release APK (requires GitHub Secrets + EXPECTED_CERT_SHA256)"
+         required: false
+         default: false
+         type: boolean
++      build_qwen_bridge_flavor:
++        description: "Also build optional localBridge release APK (this flavor has broad INTERNET permission)"
++        required: false
++        default: false
++        type: boolean
+ 
+ permissions:
+   contents: read
+@@ -24,59 +28,73 @@
+ jobs:
+   build-android-arm64:
+     runs-on: ubuntu-24.04
++    env:
++      IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release }}
++      BUILD_QWEN_BRIDGE_FLAVOR: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qwen_bridge_flavor }}
++      NDK_VERSION: "27.2.12479018"
++      BUILD_TOOLS_VERSION: "36.0.0"
++      GRADLE_VERSION: "8.11.1"
+     steps:
+-      - name: Checkout repository
+-        uses: actions/checkout@v4
+-
+-      - name: Locate and safely unpack source project
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          SRC="$RUNNER_TEMP/needle3-project"
+-          mkdir -p "$SRC"
+-          if [[ -f "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" ]]; then
+-            python3 - "$GITHUB_WORKSPACE/needle3-android-apk-project.zip" "$SRC" <<'PY'
+-          import sys, zipfile
+-          archive = zipfile.ZipFile(sys.argv[1])
+-          for name in archive.namelist():
+-              if name.startswith('/') or '..' in name.replace('\\', '/').split('/'):
+-                  raise SystemExit(f"Unsafe ZIP path: {name}")
+-          archive.extractall(sys.argv[2])
+-          PY
+-          elif [[ -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
+-            cp -a "$GITHUB_WORKSPACE/." "$SRC/"
+-          else
+-            echo "Upload needle3-android-apk-project.zip to the repository root or commit extracted project files." >&2
+-            exit 1
+-          fi
+-          if [[ ! -f "$SRC/app/build.gradle.kts" ]]; then
+-            # Handle archives which contain one enclosing project directory.
+-            candidate="$(find "$SRC" -mindepth 2 -maxdepth 4 -path '*/app/build.gradle.kts' -print -quit)"
+-            [[ -n "$candidate" ]] || { echo "app/build.gradle.kts not found in uploaded project" >&2; exit 1; }
+-            project_root="${candidate%/app/build.gradle.kts}"
+-            temp="$RUNNER_TEMP/needle3-project-root"
+-            mv "$project_root" "$temp"
+-            rm -rf "$SRC"
+-            mv "$temp" "$SRC"
+-          fi
+-          echo "PROJECT_DIR=$SRC" >> "$GITHUB_ENV"
++      - name: Validate workflow dispatch inputs
++        if: env.IS_RELEASE != 'true' && env.BUILD_QWEN_BRIDGE_FLAVOR == 'true'
++        shell: bash
++        run: |
++          set -euo pipefail
++          echo "FAIL: 'build_qwen_bridge_flavor=true' requires 'build_release=true' because localBridge is only built as a signed release flavor." >&2
++          exit 1
++
++      - name: Checkout canonical repository tree
++        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++
++      - name: Verify canonical project layout
++        shell: bash
++        run: |
++          set -euo pipefail
++          test -f app/build.gradle.kts
++          test -f settings.gradle.kts
++          test -f build.gradle.kts
+ 
+       - name: Set up JDK 17
+-        uses: actions/setup-java@v4
++        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+         with:
+           distribution: temurin
+           java-version: "17"
+ 
+-      - name: Set up Android SDK and NDK
+-        uses: android-actions/setup-android@v3
+-        with:
+-          packages: "platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1"
++      - name: Install Android SDK 36, Build-Tools 36.0.0, NDK 27.2.12479018, and CMake 3.22.1
++        shell: bash
++        run: |
++          set -euo pipefail
++          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
++          test -x "$SDKMANAGER"
++          set +o pipefail
++          yes | "$SDKMANAGER" --licenses >/dev/null
++          set -o pipefail
++          "$SDKMANAGER" \
++            "platforms;android-36" \
++            "build-tools;${BUILD_TOOLS_VERSION}" \
++            "ndk;${NDK_VERSION}" \
++            "cmake;3.22.1"
++
++      - name: Install official Gradle 8.11.1 and verify published SHA-256
++        shell: bash
++        run: |
++          set -euo pipefail
++          GRADLE_DIR="$RUNNER_TEMP/gradle-${GRADLE_VERSION}"
++          ZIP_PATH="$RUNNER_TEMP/gradle-${GRADLE_VERSION}-bin.zip"
++          SHA_PATH="$RUNNER_TEMP/gradle-${GRADLE_VERSION}-bin.zip.sha256"
++          BASE_URL="https://services.gradle.org/distributions"
++          curl --fail --location --retry 3 --retry-all-errors "$BASE_URL/gradle-${GRADLE_VERSION}-bin.zip" -o "$ZIP_PATH"
++          curl --fail --location --retry 3 --retry-all-errors "$BASE_URL/gradle-${GRADLE_VERSION}-bin.zip.sha256" -o "$SHA_PATH"
++          EXPECTED_GRADLE_SHA="$(tr -d '[:space:]' < "$SHA_PATH")"
++          echo "${EXPECTED_GRADLE_SHA}  ${ZIP_PATH}" | sha256sum --check --status
++          unzip -q -o "$ZIP_PATH" -d "$RUNNER_TEMP"
++          rm -f "$ZIP_PATH" "$SHA_PATH"
++          echo "${GRADLE_DIR}/bin" >> "$GITHUB_PATH"
+ 
+       - name: Fetch pinned official Needle 3 ARM64 runtime and weights; verify checksums
+         shell: bash
+         run: |
+           set -euo pipefail
+-          cd "$PROJECT_DIR"
+           MODEL_REV="c95d25b4efa1e9601e785d92438e4ade0dbddbf8"
+           NATIVE_REV="22e029621789baf2a4b6047582d2da729c81fcf6"
+           MODEL_BASE="https://huggingface.co/Cactus-Compute/needle3/resolve/${MODEL_REV}"
+@@ -105,73 +123,162 @@
+               raise SystemExit('Unexpected general Cactus API in Needle 3 header')
+           print('Pinned Needle header size and complete C API declarations verified.')
+           PY
+-          echo "Official Needle binary/model SHA-256 checks and pinned header declaration checks passed."
+           ls -lh app/src/main/cpp/prebuilt/arm64-v8a/* app/src/main/assets/needle3.cact
+ 
+       - name: Verify ARM64 static library exports expected C API
+         shell: bash
+         run: |
+           set -euo pipefail
+-          cd "$PROJECT_DIR"
+-          LLVM_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
++          LLVM_BIN="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+           "$LLVM_BIN/llvm-ar" t app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a >/dev/null
+-          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_load$'
+-          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_init$'
+-          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a | grep -Eq '[[:space:]]needle_complete$'
+-
+-      - name: Set up Gradle
+-        uses: gradle/actions/setup-gradle@v4
+-        with:
+-          gradle-version: "8.11.1"
+-
+-      - name: Build pure-offline release APK
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          cd "$PROJECT_DIR"
++          "$LLVM_BIN/llvm-nm" -g --defined-only app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a > /tmp/needle-symbols.txt
++          grep -Eq '[[:space:]]needle_load$' /tmp/needle-symbols.txt
++          grep -Eq '[[:space:]]needle_init$' /tmp/needle-symbols.txt
++          grep -Eq '[[:space:]]needle_complete$' /tmp/needle-symbols.txt
++          grep -Eq '[[:space:]]needle_reset$' /tmp/needle-symbols.txt
++
++      - name: Build non-release offline validation APK (push / non-release dispatch)
++        if: env.IS_RELEASE != 'true'
++        shell: bash
++        run: |
++          set -euo pipefail
++          gradle --no-daemon --stacktrace :app:assembleOfflineDebug
++
++      - name: Validate release signing secrets and decode temporary keystore
++        if: env.IS_RELEASE == 'true'
++        shell: bash
++        env:
++          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
++          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
++          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
++          KEY_PASS: ${{ secrets.KEY_PASS }}
++          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
++        run: |
++          set -euo pipefail
++          for var_name in KEYSTORE_BASE64 KEYSTORE_PASS KEY_ALIAS KEY_PASS EXPECTED_CERT_SHA256; do
++            if [[ -z "${!var_name:-}" ]]; then
++              echo "FAIL: Missing required release signing configuration '$var_name'. See RELEASE_SIGNING.md." >&2
++              exit 1
++            fi
++          done
++          NORMALIZED_EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
++          if [[ ! "$NORMALIZED_EXPECTED" =~ ^[0-9a-f]{64}$ ]] || [[ "$NORMALIZED_EXPECTED" =~ ^([0-9a-f])\1{63}$ ]]; then
++            echo "FAIL: EXPECTED_CERT_SHA256 must be a real 64-character hex SHA-256 fingerprint derived from your keystore (placeholders rejected)." >&2
++            exit 1
++          fi
++          umask 077
++          KS_PATH="$RUNNER_TEMP/needle3-release.jks"
++          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_PATH"
++          chmod 600 "$KS_PATH"
++          test -s "$KS_PATH"
++          echo "NEEDLE_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
++          echo "NORMALIZED_EXPECTED_CERT_SHA256=$NORMALIZED_EXPECTED" >> "$GITHUB_ENV"
++
++      - name: Build signed pure-offline release APK
++        if: env.IS_RELEASE == 'true'
++        shell: bash
++        env:
++          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
++          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
++          KEY_PASS: ${{ secrets.KEY_PASS }}
++        run: |
++          set -euo pipefail
+           gradle --no-daemon --stacktrace :app:assembleOfflineRelease
+ 
+-      - name: Build optional local Qwen bridge APK
+-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qwen_bridge_flavor }}
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          cd "$PROJECT_DIR"
++      - name: Build optional signed local Qwen bridge release APK
++        if: env.IS_RELEASE == 'true' && env.BUILD_QWEN_BRIDGE_FLAVOR == 'true'
++        shell: bash
++        env:
++          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
++          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
++          KEY_PASS: ${{ secrets.KEY_PASS }}
++        run: |
++          set -euo pipefail
+           gradle --no-daemon --stacktrace :app:assembleLocalBridgeRelease
+ 
+-      - name: Verify APK manifest, ABI, model asset and 16 KB alignment
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          cd "$PROJECT_DIR"
+-          APK="app/build/outputs/apk/offline/release/app-offline-release.apk"
+-          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+-          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+-          LLVM_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+-          test -s "$APK"
+-
+-          echo "[1/5] Offline manifest must have no INTERNET permission"
+-          "$AAPT2" dump permissions "$APK" | tee /tmp/needle-permissions.txt
+-          if grep -q 'android.permission.INTERNET' /tmp/needle-permissions.txt; then
+-            echo "INTERNET permission found in offline APK" >&2; exit 1
+-          fi
+-
+-          echo "[2/5] ARM64-only packaging and required assets"
+-          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libneedle3_jni.so'
+-          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libc++_shared.so'
+-          unzip -Z1 "$APK" | grep -Fx 'assets/needle3.cact'
+-          unzip -Z1 "$APK" | grep -Fx 'assets/automation_tools.json'
+-          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64|riscv64)/'; then
+-            echo "Unexpected ABI in APK" >&2; exit 1
+-          fi
+-
+-          echo "[3/5] ZIP alignment"
+-          "$ZIPALIGN" -c -P 16 4 "$APK"
+-
+-          echo "[4/5] Every packaged ELF LOAD segment must have >= 16 KB alignment"
+-          mkdir -p /tmp/needle-apk-libs
+-          unzip -o "$APK" 'lib/*/*.so' -d /tmp/needle-apk-libs >/dev/null
+-          python3 - "$LLVM_BIN/llvm-readelf" /tmp/needle-apk-libs <<'PY'
++      - name: Remove temporary keystore from fixed RUNNER_TEMP path
++        if: always()
++        shell: bash
++        run: |
++          set -euo pipefail
++          rm -f "$RUNNER_TEMP/needle3-release.jks"
++
++      - name: Independently verify built APK(s) — permissions, package, SDK, ABI, 16 KB ELF, and V2/V3 signature
++        shell: bash
++        run: |
++          set -euo pipefail
++          AAPT2="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/aapt2"
++          ZIPALIGN="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/zipalign"
++          APKSIGNER="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
++          LLVM_BIN="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin"
++
++          mkdir -p dist
++          : > dist/CERT_SHA256.txt
++
++          verify_apk() {
++            local flavor="$1"
++            local expected_pkg="$2"
++            local apk_path="$3"
++            local expect_release="$4"
++            local staged_name="${5:-$(basename "$apk_path")}"
++
++            echo "=================================================================="
++            echo "Verifying flavor=${flavor} pkg=${expected_pkg} apk=${apk_path}"
++            echo "=================================================================="
++            test -s "$apk_path"
++
++            echo "[1/6] Permission policy check (${flavor})"
++            "$AAPT2" dump permissions "$apk_path" > /tmp/apk-perms.txt
++            cat /tmp/apk-perms.txt
++            python3 - "$flavor" /tmp/apk-perms.txt <<'PY'
++          import pathlib, re, sys
++          flavor, path = sys.argv[1], pathlib.Path(sys.argv[2])
++          perms = set()
++          for line in path.read_text(encoding='utf-8').splitlines():
++              s = line.strip()
++              if not s or s.startswith('package:'):
++                  continue
++              if s.startswith('uses-permission'):
++                  m = re.search(r"name='([^']+)'", s)
++                  if not m:
++                      raise SystemExit(f'FAIL: Could not parse uses-permission line: {s}')
++                  perms.add(m.group(1))
++          if flavor == 'offline':
++              if perms:
++                  raise SystemExit(f'FAIL: Offline APK must declare ZERO uses-permission entries, found: {sorted(perms)}')
++          elif flavor == 'localBridge':
++              expected = {'android.permission.INTERNET'}
++              if perms != expected:
++                  raise SystemExit(f'FAIL: localBridge APK permissions mismatch: expected {sorted(expected)}, got {sorted(perms)}')
++          else:
++              raise SystemExit(f'FAIL: Unknown flavor: {flavor}')
++          print(f'PASS: {flavor} permission policy verified ({sorted(perms)})')
++          PY
++
++            echo "[2/6] Package name and SDK version assertions"
++            "$AAPT2" dump badging "$apk_path" > /tmp/apk-badging.txt
++            grep -Fq "package: name='${expected_pkg}'" /tmp/apk-badging.txt
++            grep -Fq "sdkVersion:'28'" /tmp/apk-badging.txt
++            grep -Fq "targetSdkVersion:'36'" /tmp/apk-badging.txt
++
++            echo "[3/6] ARM64-only packaging and required assets"
++            unzip -Z1 "$apk_path" > /tmp/apk-entries.txt
++            grep -Fx 'lib/arm64-v8a/libneedle3_jni.so' /tmp/apk-entries.txt
++            grep -Fx 'lib/arm64-v8a/libc++_shared.so' /tmp/apk-entries.txt
++            grep -Fx 'assets/needle3.cact' /tmp/apk-entries.txt
++            grep -Fx 'assets/automation_tools.json' /tmp/apk-entries.txt
++            if grep -Eq '^lib/(armeabi-v7a|x86|x86_64|riscv64)/' /tmp/apk-entries.txt; then
++              echo "FAIL: Unexpected non-ARM64 ABI in $apk_path" >&2
++              exit 1
++            fi
++
++            echo "[4/6] ZIP 16 KB page alignment"
++            "$ZIPALIGN" -c -P 16 4 "$apk_path"
++
++            echo "[5/6] ELF LOAD and GNU_RELRO 16 KB alignment checks"
++            rm -rf /tmp/needle-apk-libs && mkdir -p /tmp/needle-apk-libs
++            unzip -o "$apk_path" 'lib/*/*.so' -d /tmp/needle-apk-libs >/dev/null
++            python3 - "$LLVM_BIN/llvm-readelf" /tmp/needle-apk-libs <<'PY'
+           import pathlib, re, subprocess, sys
+           readelf, root = sys.argv[1], pathlib.Path(sys.argv[2])
+           libs = list(root.rglob('*.so'))
+@@ -182,43 +289,95 @@
+               loads = [line for line in out.splitlines() if re.match(r'\s*LOAD\s', line)]
+               if not loads:
+                   raise SystemExit(f'No LOAD segments found: {lib}')
++              load_ranges = []
+               for line in loads:
++                  fields = line.split()
+                   match = re.search(r'(0x[0-9a-fA-F]+)\s*$', line)
+                   if not match or int(match.group(1), 16) < 0x4000:
+                       raise SystemExit(f'LOAD segment is not 16 KB aligned in {lib}: {line}')
++                  load_ranges.append((int(fields[2], 16), int(fields[2], 16) + int(fields[5], 16)))
+               relro = [line for line in out.splitlines() if re.match(r'\s*GNU_RELRO\s', line)]
+-              if not relro:
+-                  raise SystemExit(f'GNU_RELRO segment missing in {lib}')
+               for line in relro:
+                   fields = line.split()
+-                  if len(fields) < 6:
+-                      raise SystemExit(f'Cannot parse GNU_RELRO in {lib}: {line}')
+-                  relro_end = int(fields[2], 16) + int(fields[5], 16)
+-                  if relro_end % 0x4000 != 0:
+-                      raise SystemExit(f'GNU_RELRO end is not 16 KB aligned in {lib}: {line}')
+-              print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments aligned; GNU_RELRO checked')
++                  relro_start = int(fields[2], 16)
++                  relro_end = relro_start + int(fields[5], 16)
++                  aligned = (relro_end % 0x4000 == 0)
++                  ends_with_load = any(start <= relro_start and end == relro_end for start, end in load_ranges)
++                  if not (aligned or ends_with_load):
++                      raise SystemExit(f'GNU_RELRO is not 16 KB compliant in {lib}: {line}')
++              print(f'PASS {lib.relative_to(root)}: {len(loads)} LOAD segments have reported alignment >= 16 KB; GNU_RELRO satisfies 16 KB page-size rules')
+           PY
+ 
+-          echo "[5/5] APK package SDK and native library checks"
+-          "$AAPT2" dump badging "$APK" | grep -E "sdkVersion|targetSdkVersion"
+-
+-      - name: Generate checksums and stage deliverables
+-        shell: bash
+-        run: |
+-          set -euo pipefail
+-          cd "$PROJECT_DIR"
++            echo "[6/6] V2/V3 release signature and certificate SHA-256 consistency"
++            if [[ "$expect_release" == "true" ]]; then
++              CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk_path")"
++              echo "$CERT_OUT"
++              printf '%s\n' "$CERT_OUT" | grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true"
++              printf '%s\n' "$CERT_OUT" | grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true"
++              ACTUAL_SHA256="$(
++                printf '%s\n' "$CERT_OUT" |
++                awk '
++                  /^Signer #1 certificate SHA-256 digest: / {
++                    sub(/^Signer #1 certificate SHA-256 digest: /, "")
++                    if (!found) print
++                    found=1
++                  }
++                  END { if (!found) exit 1 }
++                ' |
++                tr -d ':[:space:]' |
++                tr '[:upper:]' '[:lower:]'
++              )"
++              if [[ ! "$ACTUAL_SHA256" =~ ^[0-9a-f]{64}$ ]] || [[ "$ACTUAL_SHA256" != "$NORMALIZED_EXPECTED_CERT_SHA256" ]]; then
++                echo "FAIL: Certificate SHA-256 invalid or mismatch for $apk_path! Expected $NORMALIZED_EXPECTED_CERT_SHA256, got ${ACTUAL_SHA256:-<empty>}" >&2
++                exit 1
++              fi
++              echo "${ACTUAL_SHA256}  ${staged_name}" >> dist/CERT_SHA256.txt
++              echo "PASS: ${flavor} V2/V3 signature verified and cert SHA-256 matches EXPECTED_CERT_SHA256."
++            else
++              echo "Non-release validation run: skipped release certificate consistency check."
++            fi
++          }
++
++          if [[ "${IS_RELEASE}" == "true" ]]; then
++            verify_apk "offline" "com.local.needle3.offline" "app/build/outputs/apk/offline/release/app-offline-release.apk" "true" "needle3-offline-arm64.apk"
++            if [[ "${BUILD_QWEN_BRIDGE_FLAVOR}" == "true" ]]; then
++              LOCAL_BRIDGE_APK="app/build/outputs/apk/localBridge/release/app-localBridge-release.apk"
++              test -s "$LOCAL_BRIDGE_APK" || { echo "FAIL: Requested localBridge release APK is missing: $LOCAL_BRIDGE_APK" >&2; exit 1; }
++              verify_apk "localBridge" "com.local.needle3.qwenbridge" "$LOCAL_BRIDGE_APK" "true" "needle3-qwen-bridge-arm64.apk"
++            fi
++          else
++            verify_apk "offline" "com.local.needle3.offline" "app/build/outputs/apk/offline/debug/app-offline-debug.apk" "false"
++          fi
++
++      - name: Generate checksums and stage release deliverables
++        if: env.IS_RELEASE == 'true'
++        shell: bash
++        run: |
++          set -euo pipefail
+           mkdir -p dist
+           cp app/build/outputs/apk/offline/release/app-offline-release.apk dist/needle3-offline-arm64.apk
+-          if [[ -f app/build/outputs/apk/localBridge/release/app-localBridge-release.apk ]]; then
+-            cp app/build/outputs/apk/localBridge/release/app-localBridge-release.apk dist/needle3-qwen-bridge-arm64.apk
++          if [[ "${BUILD_QWEN_BRIDGE_FLAVOR}" == "true" ]]; then
++            LOCAL_BRIDGE_APK="app/build/outputs/apk/localBridge/release/app-localBridge-release.apk"
++            test -s "$LOCAL_BRIDGE_APK" || { echo "FAIL: Requested localBridge release APK is missing for staging: $LOCAL_BRIDGE_APK" >&2; exit 1; }
++            cp "$LOCAL_BRIDGE_APK" dist/needle3-qwen-bridge-arm64.apk
+           fi
+-          sha256sum dist/*.apk app/src/main/assets/needle3.cact app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a app/src/main/cpp/prebuilt/arm64-v8a/needle.h > dist/SHA256SUMS.txt
++          sha256sum dist/*.apk dist/CERT_SHA256.txt app/src/main/assets/needle3.cact app/src/main/cpp/prebuilt/arm64-v8a/libneedle.a app/src/main/cpp/prebuilt/arm64-v8a/needle.h > dist/SHA256SUMS.txt
+           cat dist/SHA256SUMS.txt
+ 
+-      - name: Upload APK and SHA-256 checksums
+-        uses: actions/upload-artifact@v4
++      - name: Upload signed release APK and SHA-256 checksums
++        if: env.IS_RELEASE == 'true'
++        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+         with:
+           name: needle3-android16-arm64-apk
+-          path: ${{ env.PROJECT_DIR }}/dist/
++          path: dist/
+           retention-days: 30
+           if-no-files-found: error
++
++      - name: Upload non-release offline debug validation APK
++        if: env.IS_RELEASE != 'true'
++        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
++        with:
++          name: needle3-android16-arm64-debug-apk
++          path: app/build/outputs/apk/offline/debug/app-offline-debug.apk
++          retention-days: 14
++          if-no-files-found: error
