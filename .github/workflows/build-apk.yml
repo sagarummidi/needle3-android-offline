@@ -182,6 +182,7 @@ jobs:
           }
 
           '''
+          settings_method = "\\n".join(("    " + line) if line else "" for line in settings_method.splitlines()) + "\\n"
           if "private fun showQwenSettings()" not in s:
               anchor = "    override fun onDestroy()"
               if anchor not in s:
