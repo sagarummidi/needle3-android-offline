@@ -194,3 +194,51 @@ These are proposed design constraints for the next architecture revision, not fi
 7. Only then record a decision with evidence, rejected alternatives, confidence and rollback plan.
 
 **This audit does not modify application source, replace the Qwen bridge, select a runtime, or authorize merging PR #2.**
+
+
+## 9. Target-device inference implications — additional research
+
+The target device is identified in prior device diagnostics as MediaTek Dimensity 7300 / MT6878, ARM64, Mali GPU, with 6 GB RAM. This matters because generic runtime support does not prove that a specific LLM model/backend package is supported.
+
+### LiteRT and MediaTek NPU are not interchangeable claims
+
+Google's general LiteRT documentation lists Dimensity 7300 (MT6878) among supported MediaTek NeuroPilot SoCs for the CompiledModel API. However, the separate LiteRT-LM NPU deployment page currently lists only MT6989 and MT6991 model artifacts for its MediaTek LLM path. It does not list MT6878. Therefore:
+
+- General LiteRT NPU support for MT6878 is encouraging but does not prove LiteRT-LM can run an LLM on this phone's NPU.
+- Do not promise MediaTek NPU acceleration for the target device until the exact LiteRT-LM model package and backend are validated on the phone.
+- The LiteRT-LM MediaTek guide requires a SoC-matched .litertlm artifact, NDK r28b or newer for its documented source build, a MediaTek dispatch library and vendor runtime libraries.
+- The current Qwen2.5 .litertlm model card is not evidence of an MT6878-specific NPU package.
+
+Official references:
+- https://developers.google.com/edge/litert/next/mediatek
+- https://developers.google.cn/edge/litert/next/litert_lm_npu (MediaTek table and build instructions)
+- https://developers.google.com/edge/litert-lm/android (Kotlin API CPU/GPU/NPU configuration)
+
+### GPU preflight
+
+LiteRT-LM's Android GPU backend requires libOpenCL.so and libvndksupport.so to be available to the app. The actual presence and working behavior of these libraries on the iQOO device has not been established. The app should query backend availability and fall back to CPU rather than assume that a Mali GPU implies a usable OpenCL path.
+
+### Qwen model artifact and memory caveat
+
+A Qwen2.5-1.5B-Instruct .litertlm artifact exists in LiteRT Community. The listed Q8 package is approximately 1.6 GB, and the public Android benchmark is from a Samsung S25 Ultra with roughly 2.0–2.2 GB peak RSS depending on context. Those measurements are not transferable to the target iQOO device.
+
+The user's current PocketPal model is reported as Qwen2.5 1.5B Q4_K_M GGUF, but its exact filename, revision, size and SHA-256 have not yet been captured. The first apples-to-apples test should import that exact GGUF into the llama.cpp spike. A LiteRT-LM Q8 artifact is a separate model/runtime package comparison, not a pure runtime comparison.
+
+### Build compatibility gate
+
+The exact tracked Android project uses AGP 8.10.1, Kotlin Gradle Plugin 2.1.20, compileSdk 36, targetSdk 36 and minSdk 28. The official LiteRT-LM Android skill for 0.18.0 states that its AAR carries Kotlin 2.4.0 metadata. The current project has no Hilt, so the skill's Hilt-specific failure example does not directly apply; nevertheless, the Kotlin/AGP/Gradle dependency combination must be tested in an isolated flavor before any runtime dependency is added.
+
+### Additional target-device benchmark requirements
+
+Record:
+- actual model file hash and metadata;
+- backend selected and runtime-reported availability;
+- app PSS/native heap before load, after load and after unload;
+- first-token and sustained decode rates;
+- prompt prefill latency and context usage;
+- cancellation latency;
+- thermal status before/after repeated runs;
+- low-memory process kill, recovery and reload behavior;
+- CPU fallback behavior if GPU/NPU is absent or fails.
+
+No acceleration claim should be published based solely on a SoC family list or an optional native library declaration.
