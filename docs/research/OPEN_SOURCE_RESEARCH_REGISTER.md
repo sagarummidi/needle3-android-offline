@@ -180,3 +180,77 @@ No runtime or framework is selected until a comparative dossier contains:
 - a written decision record with alternatives, evidence, confidence and unresolved questions.
 
 **No implementation decision is made by this document.**
+
+
+## 11. Additional direct competitors and code references discovered in the deeper pass
+
+The initial discovery register was not exhaustive. These additional projects materially change the comparison and must be included before a final architecture decision.
+
+| Project | Licence / maturity evidence | Capabilities relevant to us | Reuse assessment |
+|---|---|---|---|
+| https://github.com/google-ai-edge/gallery | Apache-2.0; official Google AI Edge app; repository search snapshot reported ~25k stars and ~785 commits; README calls it an experimental/beta gallery | LiteRT-LM model library, custom model import, model download manager, benchmark UI, Agent Skills, MCP, function calling | Strongest official LiteRT-LM Android integration/model-manager/benchmark reference. Reuse small modules only after dependency and license review; do not copy direct tool callbacks as authorization |
+| https://github.com/RisorseArtificiali/vesta | MIT; early project, README reports real-device validation on Pixel 10 Pro | GGUF via llama.rn, in-app RAM-aware model manager, streaming chat, memory, document RAG, 10 native Android intent tools, foreground service, confirmation for destructive actions | Strongest compact example of one GGUF model driving chat + native actions. React Native/TypeScript/Expo stack differs from our Kotlin app. Its 100-prompt benchmark and prompt-cache strategy are worth studying; reported results are author claims and must be reproduced |
+| https://github.com/Siddhesh2377/ToolNeuron | MIT; current upstream README says it removed tool calling and Termux integration in its April 2026 scope pivot | Kotlin/C++ GGUF chat, streaming, multi-turn, metrics (TTFT/tok/s/peak memory), vision, RAG, voice, HTTP server, plugin modules and encrypted storage | Strong local-GGUF app/data-layer reference. The upstream currently does not provide the agent tool engine originally advertised by some forks |
+| https://github.com/vapordude/ToolNeuron-cai | Apache-2.0 fork; one-star snapshot; build uses local AAR dependencies | Fork README advertises GGUF, VLM, SD, RAG, memory, TTS and seven plugins | Study only. The fork's AAR dependencies and native binaries need provenance/licence audit; upstream and fork have materially different feature scope |
+| https://github.com/Good-karma-lab/guappa | Proprietary / all rights reserved | 108 tools, local llama.rn/LiteRT, provider routing, App Knowledge Graph, replayable task FSMs, per-tool permissions, GUI agent through ADB pairing | Do not reuse source. Study its app-knowledge-graph and permission UX only; GUI operation requires a separate ADB bridge and trust review |
+| https://github.com/kukirin-ui/Meridian | MIT; small/new project | Termux bridge, local llama.cpp worker, command plans reviewed before execution, device telemetry dashboard and skill trees | Optional Termux integration reference, not a self-contained inference/runtime base; it still relies on an external Termux app |
+| https://github.com/vapordude/ToolNeuron-cai | Apache-2.0 fork | Its README states 6 GB minimum RAM, 8–12 GB recommended; curated Qwen3.5 0.8B (~600 MB), 4B (~2.8 GB), 9B (~5.5 GB) | The 6 GB minimum is a useful warning, not a guarantee. Its own recommended baseline is above the target device's total RAM for larger models |
+| https://github.com/google-ai-edge/gallery | Apache-2.0 | Official model import/download, device requirements, LiteRT-LM benchmark and MCP tool confirmation | Reuse is technically attractive but requires adopting parts of its Compose/Hilt/DataStore/protobuf stack or carefully porting isolated modules |
+
+### Google AI Edge Gallery source-level notes
+
+The repository has concrete implementation references, not just marketing claims:
+
+- Model management: Android/src/app/src/main/java/com/google/ai/edge/gallery/ui/modelmanager/ModelManagerViewModel.kt and ModelDownloadPlanner.kt.
+- Benchmarking: Android/src/app/src/main/java/com/google/ai/edge/gallery/ui/benchmark/BenchmarkViewModel.kt and benchmark.proto.
+- Runtime orchestration: Android/src/app/src/main/java/com/google/ai/edge/gallery/agent/DefaultAgentRuntimeExecutor.kt.
+- MCP tool permissions: Android/src/app/src/main/java/com/google/ai/edge/gallery/tools/RunMcpTool.kt and customtasks/agentchat/McpToolCallPermissionDialog.kt.
+- Sensitive-data protection: Android/src/app/src/main/java/com/google/ai/edge/gallery/tools/SensitiveDataGuard.kt.
+- Function-calling example: Function_Calling_Guide.md.
+
+Useful patterns:
+- model downloads are planned against remaining download bytes plus unzip space;
+- partial downloads can be resumed, and cancelled-download cleanup is serialized with later work;
+- model memory requirements are checked before initialization;
+- the benchmark records prefill and decode throughput;
+- MCP calls can request allow-once, always-allow or deny;
+- sensitive data reads use a per-conversation guard, because Android runtime permission alone is too broad for an LLM agent.
+
+Cautions:
+- the custom function-calling guide's sample callback calls application logic directly; our app must add its own intent/schema/risk/approval gate;
+- the gallery is an experimental showcase, not a complete user-facing automation platform;
+- its Agent Skills support can load external skill resources and uses WebView/JS paths. Do not adopt arbitrary remote JavaScript skills as app capabilities;
+- MCP is networked by definition, so a local-first mode must keep remote MCP disabled unless the user explicitly configures it.
+
+### Vesta source-level notes
+
+Vesta's architecture document states that it validates model/tool-call capability before building infrastructure. Its benchmark phase used 100 prompts (50 Italian, 50 English) and measured tool accuracy, JSON validity and latency. It then improved its prompt and reran the benchmark. The reported Qwen3 4B results are from the author's test dataset and Pixel 10 Pro context; they are not transferable to our Qwen2.5 1.5B model or Dimensity 7300 device.
+
+Its architecture combines:
+- a single llama.cpp runtime for chat and embeddings;
+- a TypeScript orchestrator and tool registry;
+- Kotlin native Android intents;
+- a foreground service to retain the model;
+- local SQLite history, memory and document RAG;
+- confirmation before destructive actions.
+
+This is a useful validation-first blueprint. Its Expo/React Native stack is not a direct drop-in for our Kotlin application.
+
+### ToolNeuron source-level notes
+
+The current upstream repository has pivoted away from tool calling, Termux and cloud in April 2026. It now focuses on local GGUF chat, vision, RAG, voice, a local HTTP server and sandboxed plugin modules. Its plugin API/runtime separation and model metrics are worth studying.
+
+The separate vapordude fork advertises plugins and tool calling but depends on locally bundled AARs such as gguf_lib-release.aar and ai_sd-release.aar. A fork's README and root Apache-2.0 file do not establish the licence or source provenance of every bundled AAR, model and third-party library. No code from that fork should be reused before a component-by-component SBOM and licence audit.
+
+### New architecture comparison
+
+The strongest reference set is now:
+
+1. **llama.cpp Android example** — embedded GGUF runtime and lifecycle.
+2. **Google AI Edge Gallery** — LiteRT-LM integration, model management, benchmark and MCP patterns.
+3. **Knotwork** — typed pipeline graph, durable run trace, request-bound human approval and encrypted local state.
+4. **Automatist** — workflow builder, provider router, scheduled work, 407 JVM tests and token-budget guard.
+5. **Vesta** — model capability benchmark before product infrastructure; single GGUF runtime and system-intent tools.
+6. **ToolNeuron upstream** — local GGUF model management, inference metrics, RAG and plugin boundary.
+
+These references cover complementary layers. Copying all six wholesale would create a large dependency and maintenance burden; the likely efficient approach is to reproduce the smallest proven interfaces and patterns after testing them against our target device.
