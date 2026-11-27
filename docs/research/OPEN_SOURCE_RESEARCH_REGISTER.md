@@ -254,3 +254,19 @@ The strongest reference set is now:
 6. **ToolNeuron upstream** — local GGUF model management, inference metrics, RAG and plugin boundary.
 
 These references cover complementary layers. Copying all six wholesale would create a large dependency and maintenance burden; the likely efficient approach is to reproduce the smallest proven interfaces and patterns after testing them against our target device.
+
+
+## 12. AppFunctions correction for Android 16
+
+The earlier register described ordinary-app access as an unresolved question. The source review now resolves the Android 16 case:
+
+- Android 16 QPR2 AOSP declares android.permission.EXECUTE_APP_FUNCTIONS as internal|privileged and states it is currently granted only to privileged system apps.
+- Knotwork's Android 16 device test documents that a developer-installed app cannot obtain the permission through pm grant or appops on a stock emulator.
+- Public AppFunctions APIs require that permission for cross-app discovery and execution. An app can invoke its own functions; this does not grant it permission to call arbitrary other apps' functions.
+
+Therefore, AppFunctions is not a universal cross-app automation route for an ordinary Play-distributed app on Android 16. It may still let privileged system assistants invoke workflows that our app exposes. Treat this as an optional integration, not a dependency.
+
+Sources:
+- https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-qpr2-release/core/res/AndroidManifest.xml
+- https://github.com/alexeyw/knotwork/blob/main/app/src/androidTest/java/app/knotwork/android/AppFunctionsEndToEndTest.kt
+- https://developer.android.com/reference/kotlin/android/app/appfunctions/AppFunctionManager.html
