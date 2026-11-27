@@ -15,23 +15,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Inspect tracked Android project archive
+      - name: Inspect app integration points
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE='needle3-android-apk-project.zip,'
-          test -s "$ARCHIVE"
-          echo '=== ARCHIVE CONTENTS ==='
-          unzip -l "$ARCHIVE"
-          mkdir extracted
-          unzip -q "$ARCHIVE" -d extracted
-          echo '=== BUILD / MANIFEST / KOTLIN FILES ==='
-          find extracted -type f | grep -E '(build.gradle(\.kts)?|settings.gradle(\.kts)?|AndroidManifest.xml|\.kt$|CMakeLists.txt)$' | sort
-          echo '=== KEY SOURCE FILES ==='
-          for f in extracted/app/build.gradle.kts extracted/app/src/main/AndroidManifest.xml extracted/app/src/main/cpp/CMakeLists.txt extracted/app/src/main/cpp/needle_jni.cpp extracted/app/src/main/java/com/local/needle3/ModelStore.kt extracted/app/src/main/java/com/local/needle3/MainActivity.kt; do
-            if [ -f "$f" ]; then echo "--- $f ---"; sed -n '1,260p' "$f"; fi
+          unzip -q 'needle3-android-apk-project.zip,' -d extracted
+          for f in extracted/app/src/main/java/com/local/needle3/NeedleBridge.kt extracted/app/src/main/java/com/local/needle3/ModelStore.kt extracted/app/src/main/cpp/needle_jni.cpp; do
+            echo "=== $f ==="
+            cat "$f"
           done
-          echo '=== PACKAGE DECLARATIONS ==='
-          grep -RIn --include='*.kt' '^package ' extracted || true
-          echo '=== NATIVE / INFERENCE REFERENCES ==='
-          grep -RInE --include='*.kt' --include='*.gradle' --include='*.gradle.kts' --include='AndroidManifest.xml' 'Qwen|NativeRuntime|applicationId|namespace|externalNativeBuild|CMake' extracted || true
+          echo '=== MAIN ACTIVITY QWEN + MODEL LIFECYCLE ==='
+          sed -n '1,230p' extracted/app/src/main/java/com/local/needle3/MainActivity.kt
+          sed -n '400,490p' extracted/app/src/main/java/com/local/needle3/MainActivity.kt
+          echo '=== ROOT BUILD CONFIG ==='
+          cat extracted/build.gradle.kts extracted/settings.gradle.kts extracted/gradle.properties
