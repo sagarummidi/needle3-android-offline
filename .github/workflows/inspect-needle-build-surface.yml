@@ -24,7 +24,7 @@ jobs:
             if [ -f "$f" ]; then echo "=== $f ==="; cat "$f"; else echo "=== MISSING: $f ==="; fi
           done
           for f in extracted/app/src/main/java/com/local/needle3/MainActivity.kt extracted/app/src/main/java/com/local/needle3/ModelStore.kt extracted/app/src/main/java/com/local/needle3/NeedleBridge.kt extracted/app/src/main/java/com/local/needle3/ToolExecutor.kt extracted/app/src/localBridge/java/com/local/needle3/QwenBridge.kt extracted/app/src/offline/java/com/local/needle3/QwenBridge.kt; do
-            echo "=== SOURCE: $f ==="; sed -n '1,260p' "$f"
+            echo "=== SOURCE: $f ==="; if [[ "$f" == *MainActivity.kt ]]; then sed -n '260,760p' "$f"; else sed -n '1,360p' "$f"; fi
           done
           echo '=== APP SOURCE TREE ==='
           find extracted/app/src -maxdepth 6 -type f | sort
