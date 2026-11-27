@@ -129,6 +129,8 @@ jobs:
                       "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
                   lines.append(line)
           if not endpoint_found:
+              print("MainActivity endpoint-related lines:")
+              print("\\n".join(line for line in s.splitlines() if "endpoint" in line.lower() or "pocketpal" in line.lower() or "api key" in line.lower()))
               raise SystemExit("Could not find Qwen endpoint EditText in MainActivity")
           s = "\n".join(lines) + "\n"
           s = s.replace('status.text = "Testing LLM AI Server connection…"', 'status.text = "Testing LLM AI Server connection…"')
