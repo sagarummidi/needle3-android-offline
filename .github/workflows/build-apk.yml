@@ -123,7 +123,7 @@ jobs:
                       "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())",
                       "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
                   lines.append(line)
-          s = "\\n".join(lines) + "\\n"
+          s = "\n".join(lines) + "\n"
           s = s.replace('status.text = "Testing LLM AI Server connection…"', 'status.text = "Testing LLM AI Server connection…"')
           p.write_text(s)
           if "PocketPal" in s or "8080" in s or "apiKey" in s:
