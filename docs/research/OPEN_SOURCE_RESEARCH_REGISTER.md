@@ -305,3 +305,46 @@ Our adaptation:
 - Score false-positive tool selection separately from missed actions; a false-positive on a sensitive tool must carry a much larger penalty than a missed convenience action.
 - Run the same fixed dataset on the exact target GGUF model and on-device runtime, then repeat after prompt or model changes.
 - Use deterministic policy checks against the original user prompt in addition to JSON/schema validation and human approval.
+
+
+## 14. Further runtime-app review: Enclave, HushAI and Open Horizon
+
+### Enclave — broad multi-runtime implementation reference
+
+https://github.com/shippopotamuslabs/enclave
+
+The README describes:
+- two local inference engines: LiteRT-LM for supported models and llama.cpp with Arm KleidiAI kernels for GGUF;
+- SHA-256-verified Hugging Face model downloads and a model_config.json catalogue;
+- on-device Whisper transcription;
+- a Rust agent loop with tool calls, malformed-call repair and context compaction;
+- foreground services for long inference/media tasks;
+- local encrypted storage and optional zero-knowledge encrypted sync;
+- optional Firebase accounts/sync, Crashlytics and BYOK cloud providers.
+
+Its Android module uses compileSdk 37, minSdk 34, Kotlin 2.4.x, AGP 9.x, Hilt, KSP and a large multi-module architecture. Its root LICENSE is a custom MIT-like permission grant rather than a standard SPDX MIT file; legal review is required before reuse. The README says the project is not distributed through Google Play and is maintained as an individual portfolio project.
+
+Assessment: technically rich reference for multi-runtime model catalogue, model integrity, native Rust agent loop, foreground inference service and encrypted storage. Not a good direct base for our small Kotlin app without a separate maintenance, dependency and licence review; it also includes optional cloud services, so do not describe the entire app as network-free.
+
+### HushAI — minimal native Qwen/llama.cpp reference
+
+https://github.com/hushai-app/hushai-android
+
+Apache-2.0 Android app with a compact C++ JNI bridge to llama.cpp, streaming chat, SQLite history and local document extraction/OCR. README lists Qwen3 GGUF model tiers and performance measured on Pixel 7 and Galaxy A52. It is CPU-only, reports 15–25 second cold load, does not resume interrupted model downloads and does not claim GPU/NPU acceleration.
+
+Assessment: useful for a small direct JNI integration and realistic reporting on mid-range devices. It is Qwen3-focused rather than a general model manager and has no integrated action workflow engine.
+
+### Open Horizon — narrow model and workspace-bound agent reference
+
+https://github.com/XYETHER/Open-Horizon
+
+MIT Android app using a pinned llama.cpp GGUF runtime, with a single K2 Horizon 0.9B Q5_K_M model, resumable checksum-verified downloads, CPU-only inference and agent file tools restricted to an app-owned workspace. It explicitly says no NPU support is claimed and reports testing on Snapdragon 8 Gen 3 only. Custom model imports are disabled.
+
+Assessment: good example of deliberately narrow support, integrity-checked model downloads and workspace-scoped tools. Not a general multi-model base and not target-device evidence.
+
+### Exclusion notes
+
+- PrismLocal remains a research reference only because its README says no actual Android device/model execution was attempted for the showcased review.
+- Open Horizon's Snapdragon test cannot establish Mali/MediaTek performance.
+- HushAI's Pixel 7/Galaxy A52 results are useful context but not transferable to the Dimensity 7300.
+- Enclave's custom licence and broad optional cloud/sync footprint need legal and privacy review before any code reuse.
