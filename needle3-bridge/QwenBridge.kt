@@ -101,7 +101,7 @@ object QwenBridge {
         val connection = (URL(endpoint + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 3500
-            readTimeout = if (method == "POST") 240000 else 8000
+            readTimeout = if (method == "POST") 660000 else 8000
             setRequestProperty("Accept", "application/json")
             if (body != null) {
                 doOutput = true
