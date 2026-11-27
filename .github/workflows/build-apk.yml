@@ -63,8 +63,7 @@ jobs:
           # The uploaded patch's workflow hunk targets a file absent from this ZIP.
           # Apply only the three source-project files; this repository workflow remains authoritative.
           PATCH="$RUNNER_TEMP/needle3-source-files.patch"
-          awk '/^diff --git a\\/.github\\/workflows\\/build-apk.yml/ { exit } { print }' \\
-            "$GITHUB_WORKSPACE/release-signing-final (2).patch" > "$PATCH"
+          awk 'index($0, "diff --git a/.github/workflows/build-apk.yml") == 1 { exit } { print }' "$GITHUB_WORKSPACE/release-signing-final (2).patch" > "$PATCH"
           test -s "$PATCH"
           patch --dry-run -p1 -d "$SRC" -i "$PATCH"
           patch -p1 -d "$SRC" -i "$PATCH"
