@@ -1,0 +1,33 @@
+name: Inspect archived Needle Android source
+on:
+  push:
+    branches:
+      - experiment/llama-cpp-minimal-jni-poc
+    paths:
+      - ".github/workflows/inspect-needle-archive.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inspect tracked Android project archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE='needle3-android-apk-project.zip,'
+          test -s "$ARCHIVE"
+          echo '=== ARCHIVE CONTENTS ==='
+          unzip -l "$ARCHIVE"
+          mkdir extracted
+          unzip -q "$ARCHIVE" -d extracted
+          echo '=== BUILD / MANIFEST / KOTLIN FILES ==='
+          find extracted -type f \\( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'AndroidManifest.xml' -o -name '*.kt' -o -name 'CMakeLists.txt' \\) -print | sort
+          echo '=== PACKAGE DECLARATIONS ==='
+          grep -RIn --include='*.kt' '^package ' extracted || true
+          echo '=== NATIVE / INFERENCE REFERENCES ==='
+          grep -RInE --include='*.kt' --include='*.gradle' --include='*.gradle.kts' --include='AndroidManifest.xml' 'Qwen|NativeRuntime|applicationId|namespace|externalNativeBuild|CMake' extracted || true
