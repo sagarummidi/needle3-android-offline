@@ -67,5 +67,8 @@ jobs:
           file "$LIB"
           "$LLVM_BIN/llvm-readelf" -h "$LIB"
           "$LLVM_BIN/llvm-readelf" -l "$LIB" | grep -E 'LOAD|GNU_RELRO'
-          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_cactus_needle_inference_NativeRuntime_nativeBuildInfo
+          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_local_needle3_EmbeddedQwenBridge_nativeBuildInfo
+          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_local_needle3_EmbeddedQwenBridge_nativeLoadModel
+          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_local_needle3_EmbeddedQwenBridge_nativeGenerate
+          "$LLVM_BIN/llvm-nm" -D "$LIB" | grep Java_com_local_needle3_EmbeddedQwenBridge_nativeUnload
           sha256sum "$LIB"
