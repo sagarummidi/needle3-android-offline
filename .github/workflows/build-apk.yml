@@ -113,12 +113,17 @@ jobs:
           s = p.read_text()
           # Apply idempotently: source archives may already contain some of these UI changes.
           s = s.replace("PocketPal", "LLM AI Server").replace("8080", "11434")
-          s = re.sub(r'^\\s*val apiKey = field\\("LLM AI Server API key[^\\n]*\\n',
-                     '        fields.addView(label("No API key is required. The port is saved and remains editable here.", 12f, muted))\\n',
-                     s, flags=re.M)
-          s = s.replace(
-              "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())",
-              "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
+          lines = []
+          for line in s.splitlines():
+              if "val apiKey = field(" in line:
+                  indent = line[:len(line) - len(line.lstrip())]
+                  lines.append(indent + 'fields.addView(label("No API key is required. The port is saved and remains editable here.", 12f, muted))')
+              else:
+                  line = line.replace(
+                      "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString(), apiKey.text.toString())",
+                      "QwenBridge.saveSettings(this, endpoint.text.toString(), model.text.toString())")
+                  lines.append(line)
+          s = "\\n".join(lines) + "\\n"
           s = s.replace('status.text = "Testing LLM AI Server connection…"', 'status.text = "Testing LLM AI Server connection…"')
           p.write_text(s)
           if "PocketPal" in s or "8080" in s or "apiKey" in s:
