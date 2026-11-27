@@ -242,3 +242,20 @@ Record:
 - CPU fallback behavior if GPU/NPU is absent or fails.
 
 No acceleration claim should be published based solely on a SoC family list or an optional native library declaration.
+
+
+## 10. AppFunctions permission finding — verified against Android 16 source
+
+The earlier wording that AppFunctions caller availability merely needed further testing is now more precise.
+
+- The Android 16 QPR2 AOSP framework manifest declares android.permission.EXECUTE_APP_FUNCTIONS with protectionLevel internal|privileged and comments that it is currently only granted to privileged system apps.
+- Knotwork's Android 16 AppFunctions end-to-end test documents the same AOSP permission protection level and reports that a developer-installed caller on a stock emulator cannot obtain the grant through pm grant or appops.
+- Android's public AppFunctions API documentation says that a caller needs EXECUTE_APP_FUNCTIONS to discover/execute another app's functions. An app can execute functions it defines itself without that cross-app permission.
+- Newer framework/API documentation describes Android-certified caller roles and access levels, but that does not change the Android 16 stock-device restriction relevant to this project.
+
+References:
+- https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-qpr2-release/core/res/AndroidManifest.xml
+- https://github.com/alexeyw/knotwork/blob/main/app/src/androidTest/java/app/knotwork/android/AppFunctionsEndToEndTest.kt
+- https://developer.android.com/reference/kotlin/android/app/appfunctions/AppFunctionManager.html
+
+Conclusion for the Android 16 target: do not design our public app around calling arbitrary third-party AppFunctions. AppFunctions may still be useful for exposing our own app's declared workflows to privileged system agents, where the OEM/system grants access. This is a capability exposure mechanism, not a universal app-automation API.
