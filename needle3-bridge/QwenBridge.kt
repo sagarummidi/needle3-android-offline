@@ -33,10 +33,9 @@ object QwenBridge {
 
     fun testConnection(context: Context): String {
         val cfg = settings(context)
-        val health = JSONObject(request(cfg, "/health", "GET"))
-        if (health.optString("status") != "ok") {
-            throw IllegalStateException("The local API responded, but its health status was not OK")
-        }
+        // The current server manual specifies /health returns role and webui=true,
+        // not necessarily status=ok. HTTP 2xx is the health probe; then verify models.
+        request(cfg, "/health", "GET")
         val models = fetchModels(cfg)
         val selected = chooseModel(cfg, models)
         return "Connected to LLM AI Server. Loaded model: $selected (${models.count { it.loaded }} loaded)"
