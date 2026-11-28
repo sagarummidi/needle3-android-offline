@@ -11,6 +11,6 @@ class EmbeddedQwenBridge {
 
     external fun nativeBuildInfo(): String
     external fun nativeLoadModel(modelPath: String): Int
-    external fun nativeGenerate(prompt: String, maxTokens: Int = 64): String
+    external fun nativeGenerate(prompt: String, maxTokens: Int = 192): String
     external fun nativeUnload()
 }
