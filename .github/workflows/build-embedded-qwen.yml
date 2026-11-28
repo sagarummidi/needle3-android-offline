@@ -91,9 +91,12 @@ jobs:
           LLVM_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           LIB=build/llama-jni/libneedle_llama_jni.so
           test -s "$LIB"
-          "$LLVM_BIN/llvm-readelf" -h "$LIB" | grep -q AArch64
+          ELF_HEADER="$("$LLVM_BIN/llvm-readelf" -h "$LIB")"
+          [[ "$ELF_HEADER" == *AArch64* ]] || { echo "JNI library is not AArch64"; exit 1; }
+          JNI_SYMBOLS="$("$LLVM_BIN/llvm-nm" -D "$LIB")"
           for symbol in nativeBuildInfo nativeLoadModel nativeGenerate nativeUnload; do
-            "$LLVM_BIN/llvm-nm" -D "$LIB" | grep -q "Java_com_local_needle3_EmbeddedQwenBridge_${symbol}"
+            JNI_NAME="Java_com_local_needle3_EmbeddedQwenBridge_${symbol}"
+            [[ "$JNI_SYMBOLS" == *"$JNI_NAME"* ]] || { echo "Missing JNI export: $JNI_NAME"; exit 1; }
           done
           mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
           cp "$LIB" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
@@ -101,7 +104,8 @@ jobs:
           echo "=== embedded native libraries ==="
           ls -lh "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
           for lib in "$PROJECT_DIR"/app/src/main/jniLibs/arm64-v8a/*.so; do
-            "$LLVM_BIN/llvm-readelf" -h "$lib" | grep -q AArch64
+            ELF_HEADER="$("$LLVM_BIN/llvm-readelf" -h "$lib")"
+            [[ "$ELF_HEADER" == *AArch64* ]] || { echo "Non-AArch64 native library: $lib"; exit 1; }
           done
           python3 - "$LLVM_BIN/llvm-readelf" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a" <<'PY'
           import pathlib, re, subprocess, sys
