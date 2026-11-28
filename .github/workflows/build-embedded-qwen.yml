@@ -264,7 +264,7 @@ jobs:
                   }
                   embeddedRow.addView(importModelButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
                   embeddedRow.addView(embeddedButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
-                  composerWrap.addView(embeddedRow)
+                  if (BuildConfig.FLAVOR == "embedded") composerWrap.addView(embeddedRow)
           """, "Embedded controls")
           once("    private fun approveButtonOrHide()",
                """    private fun chooseEmbeddedModel() {
