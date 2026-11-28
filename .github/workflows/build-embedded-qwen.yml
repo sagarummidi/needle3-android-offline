@@ -1,6 +1,12 @@
 name: Build experimental embedded Qwen APK
 on:
   workflow_dispatch:
+    inputs:
+      signed_release:
+        description: "Build an installable, persistent-key-signed embedded APK (requires repository signing secrets)"
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - experiment/llama-cpp-minimal-jni-poc
@@ -467,6 +473,83 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon --stacktrace :app:assembleEmbeddedDebug :app:assembleOfflineDebug
+      - name: Decode persistent release keystore
+        if: ${{ inputs.signed_release == true }}
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASS KEY_ALIAS KEY_PASS EXPECTED_CERT_SHA256; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required signing configuration: $name" >&2
+              exit 1
+            fi
+          done
+          FINGERPRINT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || [[ "$FINGERPRINT" =~ ^([0-9a-f])\\1{63}$ ]]; then
+            echo "EXPECTED_CERT_SHA256 must be a real 64-character SHA-256 certificate fingerprint" >&2
+            exit 1
+          fi
+          umask 077
+          KS="$RUNNER_TEMP/needle3-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS"
+          test -s "$KS"
+          chmod 600 "$KS"
+          echo "NEEDLE_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "EXPECTED_CERT_SHA256_NORMALIZED=$FINGERPRINT" >> "$GITHUB_ENV"
+      - name: Build embedded release with persistent signing identity
+        if: ${{ inputs.signed_release == true }}
+        shell: bash
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace :app:assembleEmbeddedRelease
+      - name: Verify signed embedded release APK
+        if: ${{ inputs.signed_release == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/embedded/release/app-embedded-release.apk"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -s "$APK"
+          "$AAPT2" dump badging "$APK" | grep -Fq "com.local.needle3.embedded"
+          "$AAPT2" dump permissions "$APK" > /tmp/embedded-release-permissions.txt
+          if grep -q 'android.permission.INTERNET' /tmp/embedded-release-permissions.txt; then
+            echo "Signed embedded APK unexpectedly requests INTERNET" >&2
+            exit 1
+          fi
+          SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE" | grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true"
+          printf '%s\\n' "$SIGNATURE" | grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true"
+          ACTUAL="$(printf '%s\\n' "$SIGNATURE" | awk '/^Signer #1 certificate SHA-256 digest: / { sub(/^Signer #1 certificate SHA-256 digest: /, ""); print; exit }' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [[ "$ACTUAL" == "$EXPECTED_CERT_SHA256_NORMALIZED" ]] || {
+            echo "Signing certificate fingerprint mismatch" >&2
+            exit 1
+          }
+          echo "PASS: embedded release signature and persistent certificate fingerprint verified."
+          mkdir -p "$PROJECT_DIR/dist-signed"
+          cp "$APK" "$PROJECT_DIR/dist-signed/needle3-embedded-qwen-arm64-release.apk"
+          sha256sum "$PROJECT_DIR/dist-signed/"*.apk > "$PROJECT_DIR/dist-signed/SHA256SUMS.txt"
+      - name: Remove temporary signing keystore
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/needle3-release.jks"
+      - name: Upload persistent-key-signed embedded APK
+        if: ${{ inputs.signed_release == true }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: needle3-embedded-qwen-persistent-signed-release
+          path: ${{ env.PROJECT_DIR }}/dist-signed/
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify APK ABI, model-free packaging and zero-network permission
         shell: bash
         run: |
