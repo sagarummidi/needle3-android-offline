@@ -342,7 +342,7 @@ jobs:
               'BuildConfig.FLAVOR == "embedded"',
               "EmbeddedQwenModelStore.importVerified(this, uri)",
               "embeddedQwen.nativeLoadModel(file.absolutePath)",
-              "embeddedQwen.nativeGenerate(query, 64)",
+              "embeddedQwen.nativeGenerate(query, 192)",
               "embeddedQwen.nativeUnload()"
           ]
           missing = [x for x in required if x not in s]
