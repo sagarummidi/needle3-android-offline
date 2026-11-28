@@ -223,7 +223,7 @@ jobs:
               companion object { init { System.loadLibrary("needle_llama_jni") } }
               external fun nativeBuildInfo(): String
               external fun nativeLoadModel(modelPath: String): Int
-              external fun nativeGenerate(prompt: String, maxTokens: Int = 64): String
+              external fun nativeGenerate(prompt: String, maxTokens: Int = 192): String
               external fun nativeUnload()
           }
           """)
@@ -314,7 +314,7 @@ jobs:
                   status.text = "Running embedded Qwen locally…"
                   worker.execute {
                       try {
-                          val answer = embeddedQwen.nativeGenerate(query, 64)
+                          val answer = embeddedQwen.nativeGenerate(query, 192)
                           if (answer.startsWith("ERROR:")) error(answer)
                           runOnUiThread {
                               addAssistantResult(answer.ifBlank { "(No text returned)" })
