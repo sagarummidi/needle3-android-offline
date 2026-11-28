@@ -156,7 +156,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_local_needle3_EmbeddedQwenBridge_nativeGenerate(JNIEnv * env, jobject, jstring jUserPrompt, jint maxTokens) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_model == nullptr || g_context == nullptr) return to_jstring(env, "ERROR:model_not_loaded");
-    if (maxTokens <= 0 || maxTokens > 96) return to_jstring(env, "ERROR:invalid_token_limit");
+    if (maxTokens <= 0 || maxTokens > 256) return to_jstring(env, "ERROR:invalid_token_limit");
     // Each request is an independent chat turn: discard the previous KV cache before
     // decoding from position zero, otherwise subsequent prompts reuse stale context.
     llama_memory_clear(llama_get_memory(g_context), true);
@@ -186,7 +186,9 @@ Java_com_local_needle3_EmbeddedQwenBridge_nativeGenerate(JNIEnv * env, jobject, 
     llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
     std::string output;
     output.reserve(static_cast<size_t>(maxTokens) * 8);
-    for (int step = 0; step < maxTokens; ++step) {
+    // Keep generation inside the fixed 1024-token context, even for long prompts.
+    const int generation_limit = std::min<int>(maxTokens, 1024 - n_tokens);
+    for (int step = 0; step < generation_limit; ++step) {
         const llama_token token = llama_sampler_sample(sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, token)) break;
         char piece[256];
